@@ -261,20 +261,32 @@ def test_excel_constraints_and_bidirectional_links(tmp_path):
             "Import Status",
             "Import Error",
         ]
+        assert all(
+            cell.fill.patternType == "solid" and cell.fill.fgColor.rgb[-6:] == "EAF2F8"
+            for cell in summary["A"][0:6]
+        )
+        assert all(
+            summary[address].fill.patternType is None for address in ("B4", "B5", "F6")
+        )
         for address in ("A1", "B4", "A5", "F6"):
             cell = summary[address]
-            assert cell.fill.patternType is None
             assert cell.font.color.type == "theme" and cell.font.color.theme == 1
             assert cell.border.bottom.style == "thin"
         assert (
             summary["A1"].font.bold
             and summary["A1"].font.size > summary["A4"].font.size
         )
-        assert all(cell.fill.patternType is None for cell in summary[9])
         assert all(cell.fill.patternType is None for cell in summary[summary.max_row])
         assert summary["K10"].value == "000123"
         assert summary["B11"].hyperlink.location == "'a''b'!A1"
         sheet = workbook["=1+1"]
+        for report_sheet in (summary, sheet):
+            assert all(
+                cell.fill.patternType == "solid"
+                and cell.fill.fgColor.rgb[-6:] == "243746"
+                and cell.font.color.rgb[-6:] == "FFFFFF"
+                for cell in report_sheet[9]
+            )
         assert sheet["C10"].value == "=SUM(1,2)" and sheet["C10"].data_type == "s"
         assert (sheet["E10"].value, sheet["F10"].value) == ('"#REF!"', '"+command"')
         assert sheet["G10"].value == "ERROR" and sheet["G10"].fill.patternType is None

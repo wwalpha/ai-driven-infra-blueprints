@@ -77,11 +77,14 @@ _STATUS_STYLES = {
     )
     for status, (background, foreground) in _PALETTE.items()
 }
-_HEADER_FONT = Font(color="243746", bold=True)
+_HEADER_FILL = PatternFill("solid", fgColor="243746")
+_HEADER_FONT = Font(color="FFFFFF", bold=True)
+_TOTAL_FONT = Font(color="243746", bold=True)
 _RULE = Side(style="thin", color="AAB6C0")
 _HEADER_BORDER = Border(bottom=_RULE)
 _TOTAL_BORDER = Border(top=_RULE)
 _TITLE_BORDER = Border(left=_RULE, right=_RULE, top=_RULE, bottom=_RULE)
+_TITLE_LABEL_FILL = PatternFill("solid", fgColor="EAF2F8")
 _TITLE_LABEL = Font(name="Calibri", size=11, color=Color(theme=1), bold=True)
 _TITLE_FONT = Font(name="Calibri", size=14, color=Color(theme=1), bold=True)
 _TITLE_ALIGN = Alignment(horizontal="left", vertical="center", indent=1)
@@ -173,6 +176,7 @@ def _table(
     for index, width in enumerate(widths, 1):
         sheet.column_dimensions[get_column_letter(index)].width = width
         cell = sheet.cell(_HEADER_ROW, index)
+        cell.fill = _HEADER_FILL
         cell.font = _HEADER_FONT
         cell.border = _HEADER_BORDER
     sheet.sheet_view.showGridLines = False
@@ -188,6 +192,7 @@ def _title_block(
 ) -> None:
     for row, field in enumerate(fields, first_row):
         _row(sheet, row, field)
+        sheet.cell(row, 1).fill = _TITLE_LABEL_FILL
         heading = row == first_row
         sheet.row_dimensions[row].height = 24 if heading else 19
         for cell in sheet[row][:2]:
@@ -198,6 +203,7 @@ def _title_block(
 
     _row(sheet, 5, ("Latest", "Total", "OK", "NG", "ERROR", "INFO"))
     _row(sheet, 6, ("Counts", *counts.values()))
+    sheet["A5"].fill = sheet["A6"].fill = _TITLE_LABEL_FILL
     sheet.row_dimensions[5].height = 19
     sheet.row_dimensions[6].height = 24
     for row in sheet.iter_rows(min_row=5, max_row=6, max_col=6):
@@ -266,7 +272,7 @@ def _summary_sheet(
         _status(sheet.cell(row, 13))
     _row(sheet, end + 1, (None, "Total", None, *report.counts.values()))
     for cell in sheet[end + 1][: len(_SUMMARY_COLUMNS)]:
-        cell.border, cell.font = _TOTAL_BORDER, _HEADER_FONT
+        cell.border, cell.font = _TOTAL_BORDER, _TOTAL_FONT
 
 
 def _detail_sheet(sheet: Worksheet, target: Target, report: ServiceReport) -> None:
