@@ -29,6 +29,27 @@ getters:
     result: ResourceDescription.Properties
     resourceType: NetworkFirewall.RuleGroup
     identifier: [/properties/RuleGroupArn]
+  provider-networkfirewall-containerassociation:
+    kind: cloudcontrol
+    service: cloudcontrol
+    operation: get_resource
+    result: ResourceDescription.Properties
+    resourceType: NetworkFirewall.ContainerAssociation
+    identifier: [/properties/ContainerAssociationArn]
+  provider-networkfirewall-tlsinspectionconfiguration:
+    kind: cloudcontrol
+    service: cloudcontrol
+    operation: get_resource
+    result: ResourceDescription.Properties
+    resourceType: NetworkFirewall.TLSInspectionConfiguration
+    identifier: [/properties/TLSInspectionConfigurationArn]
+  provider-networkfirewall-vpcendpointassociation:
+    kind: cloudcontrol
+    service: cloudcontrol
+    operation: get_resource
+    result: ResourceDescription.Properties
+    resourceType: NetworkFirewall.VpcEndpointAssociation
+    identifier: [/properties/VpcEndpointAssociationArn]
 resourceTypes:
   NetworkFirewall.Firewall:
     properties:
@@ -445,3 +466,114 @@ resourceTypes:
         display: {show: false, name: Type}
         access: [create-only]
         aws: {getter: provider-networkfirewall-rulegroup, path: Type, normalize: typed}
+  NetworkFirewall.ContainerAssociation:
+    properties:
+      ContainerAssociationName:
+        model: {include: false}
+        display: {show: false, name: ContainerAssociationName}
+        access: [create-only]
+        aws: {getter: provider-networkfirewall-containerassociation, path: ContainerAssociationName, normalize: typed}
+      Type:
+        model: {include: false}
+        display: {show: false, name: Type}
+        access: [create-only]
+        aws: {getter: provider-networkfirewall-containerassociation, path: Type, normalize: typed}
+      Description:
+        model: {include: false}
+        display: {show: false, name: Description}
+        access: [read-write]
+        aws: {getter: provider-networkfirewall-containerassociation, path: Description, normalize: typed}
+      ContainerMonitoringConfigurations:
+        model: {include: false}
+        display: {show: false, name: ContainerMonitoringConfigurations}
+        access: [read-write]
+        aws: {getter: provider-networkfirewall-containerassociation, path: ContainerMonitoringConfigurations, normalize: typed}
+      'Tags[].Key':
+        model: {include: false}
+        display: {show: false, name: 'Tags[].Key'}
+        access: [read-write]
+        aws: {getter: provider-networkfirewall-containerassociation, path: 'Tags[].Key', normalize: typed}
+      'Tags[].Value':
+        model: {include: false}
+        display: {show: false, name: 'Tags[].Value'}
+        access: [read-write]
+        aws: {getter: provider-networkfirewall-containerassociation, path: 'Tags[].Value', normalize: typed}
+  NetworkFirewall.TLSInspectionConfiguration:
+    properties:
+      TLSInspectionConfigurationName:
+        model: {include: false}
+        display: {show: false, name: TLSInspectionConfigurationName}
+        access: [create-only]
+        aws: {getter: provider-networkfirewall-tlsinspectionconfiguration, path: TLSInspectionConfigurationName, normalize: typed}
+      TLSInspectionConfigurationId:
+        model: {include: false}
+        display: {show: false, name: TLSInspectionConfigurationId}
+        access: [read-only]
+        aws: {getter: provider-networkfirewall-tlsinspectionconfiguration, path: TLSInspectionConfigurationId, normalize: typed}
+      Description:
+        model: {include: false}
+        display: {show: false, name: Description}
+        access: [read-write]
+        aws: {getter: provider-networkfirewall-tlsinspectionconfiguration, path: Description, normalize: typed}
+      TLSInspectionConfiguration:
+        model: {include: false}
+        display: {show: false, name: TLSInspectionConfiguration}
+        access: [read-write]
+        aws: {getter: provider-networkfirewall-tlsinspectionconfiguration, path: TLSInspectionConfiguration, normalize: typed}
+      'Tags[].Key':
+        model: {include: false}
+        display: {show: false, name: 'Tags[].Key'}
+        access: [read-write]
+        aws: {getter: provider-networkfirewall-tlsinspectionconfiguration, path: 'Tags[].Key', normalize: typed}
+      'Tags[].Value':
+        model: {include: false}
+        display: {show: false, name: 'Tags[].Value'}
+        access: [read-write]
+        aws: {getter: provider-networkfirewall-tlsinspectionconfiguration, path: 'Tags[].Value', normalize: typed}
+  NetworkFirewall.VpcEndpointAssociation:
+    properties:
+      VpcEndpointAssociationId:
+        model: {include: false}
+        display: {show: false, name: VpcEndpointAssociationId}
+        access: [read-only]
+        aws: {getter: provider-networkfirewall-vpcendpointassociation, path: VpcEndpointAssociationId, normalize: typed}
+      EndpointId:
+        model: {include: false}
+        display: {show: false, name: EndpointId}
+        access: [read-only]
+        aws: {getter: provider-networkfirewall-vpcendpointassociation, path: EndpointId, normalize: typed}
+      FirewallArn:
+        model: {include: false}
+        display: {show: false, name: FirewallArn}
+        access: [create-only]
+        aws: {getter: provider-networkfirewall-vpcendpointassociation, path: FirewallArn, normalize: typed}
+      VpcId:
+        model: {include: false}
+        display: {show: false, name: VpcId}
+        access: [create-only]
+        aws: {getter: provider-networkfirewall-vpcendpointassociation, path: VpcId, normalize: typed}
+      SubnetMapping.IPAddressType:
+        model: {include: false}
+        display: {show: false, name: SubnetMapping.IPAddressType}
+        access: [create-only]
+        aws: {getter: provider-networkfirewall-vpcendpointassociation, path: SubnetMapping.IPAddressType, normalize: typed}
+      SubnetMapping.SubnetId:
+        model: {include: false}
+        display: {show: false, name: SubnetMapping.SubnetId}
+        access: [create-only]
+        aws: {getter: provider-networkfirewall-vpcendpointassociation, path: SubnetMapping.SubnetId, normalize: typed}
+      Description:
+        model: {include: false}
+        display: {show: false, name: Description}
+        access: [create-only]
+        aws: {getter: provider-networkfirewall-vpcendpointassociation, path: Description, normalize: typed}
+      'Tags[].Key':
+        model: {include: false}
+        display: {show: false, name: 'Tags[].Key'}
+        access: [read-write]
+        aws: {getter: provider-networkfirewall-vpcendpointassociation, path: 'Tags[].Key', normalize: typed}
+      'Tags[].Value':
+        model: {include: false}
+        display: {show: false, name: 'Tags[].Value'}
+        access: [read-write]
+        aws: {getter: provider-networkfirewall-vpcendpointassociation, path: 'Tags[].Value', normalize: typed}

@@ -189,7 +189,7 @@ def check_v3_registry():
         getters,
         len(apis),
         len(set(apis)),
-    ) == (191, 53, 51, 66, 88, 87)
+    ) == (194, 53, 51, 66, 88, 87)
     stack = m.service_module("cloudformation-stacks")
     assert stack.STACK_TYPE == "CloudFormation.Stack"
     assert all(
@@ -586,6 +586,26 @@ def check_v3_registry():
         metadata["vpc"]["IDENTITIES"].pop("EC2.GatewayRouteTableAssociation")[0]
         == "provider-ec2-gatewayroutetableassociation"
     )
+    for resource in (
+        "ContainerAssociation",
+        "TLSInspectionConfiguration",
+        "VpcEndpointAssociation",
+    ):
+        kind = f"NetworkFirewall.{resource}"
+        getter = f"provider-networkfirewall-{resource.lower()}"
+        selected = baseline_properties["network-firewall"].pop(kind)
+        assert definitions["network-firewall"].pop(getter) == {
+            "kind": "cloudcontrol",
+            "service": "cloudcontrol",
+            "operation": "get_resource",
+            "result": "ResourceDescription.Properties",
+            "resourceType": kind,
+            "identifier": [f"/properties/{resource}Arn"],
+        }
+        assert all(
+            definition["aws"] == {"getter": getter, "path": prop, "normalize": "typed"}
+            for prop, definition in selected.items()
+        )
     # Environment mappings add CodePipeline SDK fields and expose ECS/Lambda values.
     for values, expected in [
         (
