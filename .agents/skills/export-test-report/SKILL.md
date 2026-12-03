@@ -11,17 +11,23 @@ description: Export saved /model-test audit logs to Excel with the AWS Blueprint
    metadata. Use an input folder containing only the intended logs. If a shared
    folder mixes audit logs and scenario logs, use an audit-only subtree or stage
    copies of the intended audit logs in a temporary directory, preserving their
-   relative paths. Include all selected runs for each target in a single export
-   because rerunning a target replaces its workbook.
-2. Run the public CLI from the repository root. Pass the requested input and output
-   directories explicitly and quote paths. In a managed Worktree, insert
+   relative paths. Include all selected runs for each target in a single export.
+2. Run the public CLI from the repository root. Use the primary checkout's
+   `reports/` directory as the default destination and honor an explicitly
+   requested output directory. In a managed Worktree, pass the absolute
+   `<primary>/reports` path using the `primary` path from Worktree Create or Setup
+   so the output survives Worktree cleanup. Reuse the destination on reruns.
+   The CLI atomically replaces its existing workbook for the same Environment
+   and Alias.
+
+   Pass both directories explicitly and quote paths. In a managed Worktree, insert
    `framework/scripts/worktree-cli.py run` after the Python launcher. Use the
    checkout's [pinned requirements](../../../framework/scripts/requirements.txt)
    and follow [Worktree Python setup](../worktree/SKILL.md#run-python-in-the-worktree)
    for that environment.
 
    ```console
-   python -B framework/scripts/export-test-report.py --input-dir "<input-dir>" --output-dir "<output-dir>"
+   python -B framework/scripts/export-test-report.py --input-dir "<input-dir>" --output-dir "./reports"
    ```
 
    Use saved logs as the source of truth. Keep their contents and location intact.

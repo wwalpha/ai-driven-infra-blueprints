@@ -5,3 +5,4 @@ __pycache__
 .venv/
 .vscode/tasks.json
 .ruff_cache/
+/reports/**/*.xlsx
