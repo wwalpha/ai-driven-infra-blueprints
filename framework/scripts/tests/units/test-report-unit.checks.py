@@ -265,9 +265,7 @@ def test_excel_constraints_and_bidirectional_links(tmp_path):
             cell.fill.patternType == "solid" and cell.fill.fgColor.rgb[-6:] == "EAF2F8"
             for cell in summary["A"][0:6]
         )
-        assert all(
-            summary[address].fill.patternType is None for address in ("B4", "B5", "F6")
-        )
+        assert summary["B4"].fill.patternType is None
         for address in ("A1", "B4", "A5", "F6"):
             cell = summary[address]
             assert cell.font.color.type == "theme" and cell.font.color.theme == 1
@@ -281,6 +279,13 @@ def test_excel_constraints_and_bidirectional_links(tmp_path):
         assert summary["B11"].hyperlink.location == "'a''b'!A1"
         sheet = workbook["=1+1"]
         for report_sheet in (summary, sheet):
+            assert all(
+                cell.fill.patternType == "solid" and cell.fill.fgColor.rgb[-6:] == "EAF2F8"
+                for cell in report_sheet["B5:F5"][0]
+            )
+            assert all(
+                cell.fill.patternType is None for cell in report_sheet["B6:F6"][0]
+            )
             assert all(
                 cell.fill.patternType == "solid"
                 and cell.fill.fgColor.rgb[-6:] == "243746"

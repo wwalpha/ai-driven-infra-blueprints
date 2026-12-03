@@ -203,16 +203,16 @@ def _title_block(
 
     _row(sheet, 5, ("Latest", "Total", "OK", "NG", "ERROR", "INFO"))
     _row(sheet, 6, ("Counts", *counts.values()))
-    sheet["A5"].fill = sheet["A6"].fill = _TITLE_LABEL_FILL
     sheet.row_dimensions[5].height = 19
     sheet.row_dimensions[6].height = 24
     for row in sheet.iter_rows(min_row=5, max_row=6, max_col=6):
         for cell in row:
+            count_value = cell.row == 6 and cell.column > 1
+            if not count_value:
+                cell.fill = _TITLE_LABEL_FILL
             cell.border = _TITLE_BORDER
             cell.alignment = _TITLE_ALIGN if cell.column == 1 else _COUNTS_ALIGN
-            cell.font = (
-                _TITLE_FONT if cell.row == 6 and cell.column > 1 else _TITLE_LABEL
-            )
+            cell.font = _TITLE_FONT if count_value else _TITLE_LABEL
 
 
 def _incomplete(sheet: Worksheet, row: int) -> None:
