@@ -359,6 +359,47 @@ Terraformの配置の正本は [Terraform rules](framework/rules/terraform.md) �
 
 Treat [model information](framework/rules/model-information.md) as authoritative for design values/split models/generation procedures, [detailed design](framework/rules/detailed-design.md) for design Markdown display, and [observed values](framework/rules/observed-values.md) for retrieved values.
 
+## Model Test Excel reports
+
+Export existing `/model-test` execution logs as Excel workbooks. Install the Python
+dependencies from `framework/scripts/requirements.txt`, then run:
+
+```console
+python -B framework/scripts/export-test-report.py --input-dir ./tests/results --output-dir ./reports
+```
+
+Both arguments are required and accept directories inside or outside the repository.
+`--input-dir` is searched recursively for `.log` files, including archived logs, with
+symbolic links skipped. `--output-dir` is created when needed.
+
+```text
+tests/results/                         reports/
+  dev/cde/iam.log                        dev_cde.xlsx
+  dev/cde/archive/iam.20261130.log        dev_non-cde.xlsx
+  dev/non-cde/vpc.log                    prod_cde.xlsx
+  prod/cde/kms.log
+```
+
+Each Environment and Alias from log metadata gets one workbook with `Summary` first
+and one linked detail sheet per service. Summary selects the newest `Executed` for each
+Service, Region and Account. Only valid latest results contribute to the totals.
+The service sheets preserve the detail rows of every distinct parseable execution,
+including older runs, with source paths and line numbers. Identical log contents count once, including
+copies that differ only by line endings. Invalid or conflicting logs are reported in Summary when the target can be
+identified, and the affected totals are marked incomplete. An invalid latest log
+prevents its older results from being counted. If its execution time or audit identity
+is incomplete, the exporter excludes compatible results whose latest status is uncertain.
+
+The logs remain the source of truth. Regeneration atomically replaces the workbook
+owned by the same target. Other files at a destination are reported as errors.
+Targets that require filename escaping use a stable digest-based name.
+Excel-incompatible characters appear as Unicode escapes, and text exceeding
+Excel's cell limit is marked `[truncated]`.
+
+Exit codes are `0` for a successful export, `1` for invalid or conflicting logs or a
+workbook generation failure, and `2` for invalid arguments or an unavailable or empty
+input directory. Audit `FAIL`, `NG`, and `ERROR` are retained as audit results.
+
 ## Scenario evidence
 
 - Place scenarios in `tests/scenarios/<scenario-id>/` and use stable lower-kebab-case IDs.
