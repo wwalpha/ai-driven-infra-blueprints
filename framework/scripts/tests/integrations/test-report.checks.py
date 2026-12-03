@@ -97,7 +97,9 @@ def check_export_groups_current_results_and_history():
                 "ap-northeast-1",
                 "us-west-2",
             )
-            assert summary["M11"].value == "misleading/alias/iam.log"
+            assert summary["C10"].value == "PASS"
+            assert summary["C10"].fill.fgColor.rgb[-6:] == "E2EFDA"
+            assert summary["L11"].value == "misleading/alias/iam.log"
             assert [summary.cell(13, column).value for column in range(4, 9)] == [
                 3,
                 1,
@@ -113,8 +115,11 @@ def check_export_groups_current_results_and_history():
                 "NG",
                 "ERROR",
             ]
-            assert vpc["P10"].value == "any-folder/archive/vpc.20261201.log"
-            assert summary.auto_filter.ref == "A9:O12"
+            assert all(
+                vpc.cell(row, 7).fill.patternType is None for row in range(10, 13)
+            )
+            assert vpc["O10"].value == "any-folder/archive/vpc.20261201.log"
+            assert summary.auto_filter.ref == "A9:N12"
         finally:
             workbook.close()
 
@@ -131,9 +136,11 @@ def check_export_groups_current_results_and_history():
             assert workbook.sheetnames == ["Summary", "kms"]
             summary = workbook["Summary"]
             assert summary["B1"].value == "prod"
-            assert summary["N10"].value == "INVALID"
+            assert summary["M10"].value == "INVALID"
+            assert summary["M10"].fill.patternType is None
             assert summary["C10"].value is None
             assert "Incomplete totals" in summary["A7"].value
+            assert summary["A7"].fill.patternType is None
             assert (workbook["kms"]["B6"].value, workbook["kms"]["B7"].value) == (0, 1)
             assert workbook["kms"]["H10"].value == "No selected desired attributes"
         finally:

@@ -254,21 +254,39 @@ def test_excel_constraints_and_bidirectional_links(tmp_path):
         assert workbook.sheetnames[-1].casefold() != "summary"
         assert {"slash_name", "slash_name~2"} <= set(workbook.sheetnames)
         assert summary["B10"].value == "=1+1" and summary["B10"].data_type == "s"
-        assert summary["C10"].value == "FAIL" and summary["N10"].value == "VALID"
+        assert summary["C10"].value == "FAIL" and summary["M10"].value == "VALID"
+        assert summary["C10"].fill.fgColor.rgb[-6:] == "FCE4D6"
+        assert [cell.value for cell in summary[9]][11:] == [
+            "Source File",
+            "Import Status",
+            "Import Error",
+        ]
+        for address in ("A1", "B4", "A5", "F6"):
+            cell = summary[address]
+            assert cell.fill.patternType is None
+            assert cell.font.color.type == "theme" and cell.font.color.theme == 1
+            assert cell.border.bottom.style == "thin"
+        assert (
+            summary["A1"].font.bold
+            and summary["A1"].font.size > summary["A4"].font.size
+        )
+        assert all(cell.fill.patternType is None for cell in summary[9])
+        assert all(cell.fill.patternType is None for cell in summary[summary.max_row])
         assert summary["K10"].value == "000123"
         assert summary["B11"].hyperlink.location == "'a''b'!A1"
         sheet = workbook["=1+1"]
         assert sheet["C10"].value == "=SUM(1,2)" and sheet["C10"].data_type == "s"
         assert (sheet["E10"].value, sheet["F10"].value) == ('"#REF!"', '"+command"')
-        assert sheet["G10"].fill.fgColor.rgb[-6:] == "FFF2CC"
+        assert sheet["G10"].value == "ERROR" and sheet["G10"].fill.patternType is None
+        assert [cell.value for cell in sheet[9]][14:] == ["Source File", "Source Line"]
         reason = sheet["H10"]
         assert reason.data_type == "s" and reason.alignment.wrap_text
         assert reason.value.startswith("=a\\u0001")
         assert reason.value.endswith("[truncated]")
         assert len(reason.value.encode("utf-16-le")) <= 65_534
-        assert (sheet["P10"].value, sheet["Q10"].value) == ("text.log", 17)
+        assert (sheet["O10"].value, sheet["P10"].value) == ("text.log", 17)
         assert sheet["A1"].hyperlink.location == "'Summary'!A1"
-        assert sheet.freeze_panes == "A10" and sheet.auto_filter.ref == "A9:Q10"
+        assert sheet.freeze_panes == "A10" and sheet.auto_filter.ref == "A9:P10"
     finally:
         workbook.close()
 

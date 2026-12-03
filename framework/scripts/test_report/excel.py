@@ -11,7 +11,7 @@ from zipfile import BadZipFile, ZipFile
 
 from openpyxl import Workbook
 from openpyxl.cell import Cell
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Border, Color, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter, quote_sheetname
 from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.worksheet import Worksheet
@@ -39,7 +39,6 @@ _SUMMARY_COLUMNS = (
     "Executed",
     "Region",
     "Account",
-    "Design SHA256",
     "Source File",
     "Import Status",
     "Import Error",
@@ -59,28 +58,34 @@ _DETAIL_COLUMNS = (
     "Executed",
     "Region",
     "Account",
-    "Design SHA256",
     "Source File",
     "Source Line",
 )
 _PALETTE = {
     "PASS": ("E2EFDA", "375623"),
-    "OK": ("E2EFDA", "375623"),
     "FAIL": ("FCE4D6", "9C0006"),
-    "NG": ("FCE4D6", "9C0006"),
-    "ERROR": ("FFF2CC", "9C6500"),
-    "INFO": ("DDEBF7", "305496"),
-    "INVALID": ("E7E6E6", "595959"),
+    "OK": (None, "375623"),
+    "NG": (None, "9C0006"),
+    "ERROR": (None, "9C6500"),
+    "INFO": (None, "305496"),
+    "INVALID": (None, "595959"),
 }
 _STATUS_STYLES = {
     status: (
-        PatternFill("solid", fgColor=background),
+        PatternFill("solid", fgColor=background) if background else PatternFill(),
         Font(color=foreground, bold=True),
     )
     for status, (background, foreground) in _PALETTE.items()
 }
-_HEADER_FILL = PatternFill("solid", fgColor="243746")
-_HEADER_FONT = Font(color="FFFFFF", bold=True)
+_HEADER_FONT = Font(color="243746", bold=True)
+_RULE = Side(style="thin", color="AAB6C0")
+_HEADER_BORDER = Border(bottom=_RULE)
+_TOTAL_BORDER = Border(top=_RULE)
+_TITLE_BORDER = Border(left=_RULE, right=_RULE, top=_RULE, bottom=_RULE)
+_TITLE_LABEL = Font(name="Calibri", size=11, color=Color(theme=1), bold=True)
+_TITLE_FONT = Font(name="Calibri", size=14, color=Color(theme=1), bold=True)
+_TITLE_ALIGN = Alignment(horizontal="left", vertical="center", indent=1)
+_COUNTS_ALIGN = Alignment(horizontal="center", vertical="center")
 _WRAP = Alignment(wrap_text=True, vertical="top")
 
 
@@ -168,15 +173,40 @@ def _table(
     for index, width in enumerate(widths, 1):
         sheet.column_dimensions[get_column_letter(index)].width = width
         cell = sheet.cell(_HEADER_ROW, index)
-        cell.fill = _HEADER_FILL
         cell.font = _HEADER_FONT
+        cell.border = _HEADER_BORDER
+    sheet.sheet_view.showGridLines = False
     sheet.freeze_panes = f"A{_HEADER_ROW + 1}"
     sheet.auto_filter.ref = f"A{_HEADER_ROW}:{get_column_letter(len(labels))}{end}"
 
 
-def _latest_counts(sheet: Worksheet, counts: Counts) -> None:
+def _title_block(
+    sheet: Worksheet,
+    first_row: int,
+    fields: tuple[tuple[str, str | int], ...],
+    counts: Counts,
+) -> None:
+    for row, field in enumerate(fields, first_row):
+        _row(sheet, row, field)
+        heading = row == first_row
+        sheet.row_dimensions[row].height = 24 if heading else 19
+        for cell in sheet[row][:2]:
+            cell.alignment = _TITLE_ALIGN
+            cell.border = _TITLE_BORDER
+            if heading or cell.column == 1:
+                cell.font = _TITLE_FONT if heading else _TITLE_LABEL
+
     _row(sheet, 5, ("Latest", "Total", "OK", "NG", "ERROR", "INFO"))
     _row(sheet, 6, ("Counts", *counts.values()))
+    sheet.row_dimensions[5].height = 19
+    sheet.row_dimensions[6].height = 24
+    for row in sheet.iter_rows(min_row=5, max_row=6, max_col=6):
+        for cell in row:
+            cell.border = _TITLE_BORDER
+            cell.alignment = _TITLE_ALIGN if cell.column == 1 else _COUNTS_ALIGN
+            cell.font = (
+                _TITLE_FONT if cell.row == 6 and cell.column > 1 else _TITLE_LABEL
+            )
 
 
 def _incomplete(sheet: Worksheet, row: int) -> None:
@@ -190,18 +220,24 @@ def _incomplete(sheet: Worksheet, row: int) -> None:
 def _summary_sheet(
     sheet: Worksheet, report: Report, names: dict[str, str], generated: datetime
 ) -> None:
-    _row(sheet, 1, ("Environment", report.target.environment))
-    _row(sheet, 2, ("Alias", report.target.alias))
-    _row(sheet, 3, ("Services", len(report.services)))
-    _row(sheet, 4, ("Generated", generated.isoformat(timespec="seconds")))
-    _latest_counts(sheet, report.counts)
+    _title_block(
+        sheet,
+        1,
+        (
+            ("Environment", report.target.environment),
+            ("Alias", report.target.alias),
+            ("Services", len(report.services)),
+            ("Generated", generated.isoformat(timespec="seconds")),
+        ),
+        report.counts,
+    )
     if report.incomplete:
         _incomplete(sheet, 7)
     end = _HEADER_ROW + len(report.entries)
     _table(
         sheet,
         _SUMMARY_COLUMNS,
-        (15, 26, 12, 11, 10, 10, 10, 10, 35, 19, 17, 35, 42, 17, 55),
+        (15, 26, 12, 11, 10, 10, 10, 10, 35, 19, 17, 42, 17, 55),
         end,
     )
     for index, entry in enumerate(report.entries, 1):
@@ -218,28 +254,33 @@ def _summary_sheet(
                 meta.executed,
                 meta.region,
                 meta.account,
-                meta.design_sha256,
                 meta.source_file,
                 entry.import_status.value,
                 entry.error,
             ),
-            wrap=(12, 13, 15),
+            wrap=(12, 14),
         )
         if meta.service in names:
             _link(sheet.cell(row, 2), names[meta.service])
         _status(sheet.cell(row, 3))
-        _status(sheet.cell(row, 14))
+        _status(sheet.cell(row, 13))
     _row(sheet, end + 1, (None, "Total", None, *report.counts.values()))
     for cell in sheet[end + 1][: len(_SUMMARY_COLUMNS)]:
-        cell.fill, cell.font = _HEADER_FILL, _HEADER_FONT
+        cell.border, cell.font = _TOTAL_BORDER, _HEADER_FONT
 
 
 def _detail_sheet(sheet: Worksheet, target: Target, report: ServiceReport) -> None:
     _link(_cell(sheet, 1, 1, "Summary"), "Summary")
-    _row(sheet, 2, ("Environment", target.environment))
-    _row(sheet, 3, ("Alias", target.alias))
-    _row(sheet, 4, ("Service", report.service))
-    _latest_counts(sheet, report.counts)
+    _title_block(
+        sheet,
+        2,
+        (
+            ("Environment", target.environment),
+            ("Alias", target.alias),
+            ("Service", report.service),
+        ),
+        report.counts,
+    )
     history_count = sum(len(log.details) for log in report.logs)
     _row(sheet, 7, ("All detail rows", history_count))
     if report.incomplete:
@@ -247,7 +288,7 @@ def _detail_sheet(sheet: Worksheet, target: Target, report: ServiceReport) -> No
     _table(
         sheet,
         _DETAIL_COLUMNS,
-        (16, 24, 28, 33, 45, 45, 10, 42, 32, 35, 40, 35, 19, 17, 35, 42, 14),
+        (16, 24, 28, 33, 45, 45, 10, 42, 32, 35, 40, 35, 19, 17, 42, 14),
         _HEADER_ROW + history_count,
     )
     row = _HEADER_ROW
@@ -273,11 +314,10 @@ def _detail_sheet(sheet: Worksheet, target: Target, report: ServiceReport) -> No
                     meta.executed,
                     meta.region,
                     meta.account,
-                    meta.design_sha256,
                     meta.source_file,
                     detail.source_line,
                 ),
-                wrap=(3, 4, 5, 6, 8, 9, 10, 11, 15, 16),
+                wrap=(3, 4, 5, 6, 8, 9, 10, 11, 15),
             )
             _status(sheet.cell(row, 7))
 
