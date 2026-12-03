@@ -132,7 +132,7 @@ def check_v3_registry():
     types, supported, identities, getters, apis = set(), set(), 0, 0, []
     properties, definitions, metadata = {}, {}, {}
     paths = sorted((ROOT / "framework/mappings/aws").glob("*.yaml"))
-    assert len(paths) == 50
+    assert len(paths) == 51
     for path in paths:
         document = aws_mapping.yaml_read(path.read_text(encoding="utf-8"))
         assert type(document["version"]) is int and document["version"] == 3
@@ -189,7 +189,7 @@ def check_v3_registry():
         getters,
         len(apis),
         len(set(apis)),
-    ) == (194, 53, 51, 66, 88, 87)
+    ) == (200, 53, 51, 66, 88, 87)
     stack = m.service_module("cloudformation-stacks")
     assert stack.STACK_TYPE == "CloudFormation.Stack"
     assert all(
@@ -237,7 +237,8 @@ def check_v3_registry():
     assert trigger_getter["identifier"] == ["/properties/Name"]
     assert trigger["StartOnCreation"]["source"]["classification"] == "local_metadata"
     assert all(
-        definition["aws"] == {
+        definition["aws"]
+        == {
             "getter": "provider-glue-trigger",
             "path": prop,
             "normalize": "typed",
@@ -606,6 +607,27 @@ def check_v3_registry():
             definition["aws"] == {"getter": getter, "path": prop, "normalize": "typed"}
             for prop, definition in selected.items()
         )
+    ram = baseline_properties.pop("ram")
+    assert len(ram) == 6 and sum(map(len, ram.values())) == 24
+    ram_getters = definitions.pop("ram")
+    assert ram_getters["provider-ram-permissionassociation"]["identifier"] == [
+        "/properties/ResourceShareArn",
+        "/properties/PermissionArn",
+    ]
+    for field in (
+        ram["RAM.PermissionAssociation"]["Replace"],
+        *(
+            ram["RAM.ResourceShare"][prop]
+            for prop in ("PermissionArns", "Principals", "ResourceArns", "Sources")
+        ),
+    ):
+        assert field["access"] == ["write-only"]
+        assert field["source"]["classification"] == "local_metadata"
+        assert "aws" not in field
+    prop = "BlockPublicAccessStates.InternetGatewayBlockMode"
+    field = baseline_properties["vpc"]["EC2.Subnet"].pop(prop)
+    assert field["access"] == ["read-only"]
+    assert field["aws"] == {"getter": "base", "path": prop, "normalize": "typed"}
     # Environment mappings add CodePipeline SDK fields and expose ECS/Lambda values.
     for values, expected in [
         (

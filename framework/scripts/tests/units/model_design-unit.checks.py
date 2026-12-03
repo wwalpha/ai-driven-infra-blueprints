@@ -365,7 +365,7 @@ def check_security_naming():
             )
         ):
             patterns[cells[2]] = (cells[3], cells[4])
-    assert len(patterns) == 15
+    assert len(patterns) == 17
     for kind, (field, pattern) in patterns.items():
         if kind.startswith("WAFv2."):
             assert pattern.startswith("waf")
@@ -432,7 +432,7 @@ def check_security_naming():
         [["1", "InternetGatewayExclusionMode", "`allow-egress`", "除外設定"]],
     )
     print(
-        "Security naming: PASS (15 patterns, catalog/schema, formal/short properties, TGW and optional names)"
+        f"Security naming: PASS ({len(patterns)} patterns, catalog/schema, formal/short properties, TGW and optional names)"
     )
 
 

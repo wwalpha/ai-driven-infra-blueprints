@@ -342,6 +342,11 @@ resourceTypes:
         display: {show: false, name: 'Tags[].Value'}
         access: [read-write]
         aws: {getter: provider-ec2-subnet, path: 'Tags[].Value', normalize: typed}
+      BlockPublicAccessStates.InternetGatewayBlockMode:
+        model: {include: false}
+        display: {show: false, name: BlockPublicAccessStates.InternetGatewayBlockMode}
+        access: [read-only]
+        aws: {getter: base, path: BlockPublicAccessStates.InternetGatewayBlockMode, normalize: typed}
   EC2.SubnetRouteTableAssociation:
     properties:
       Id:

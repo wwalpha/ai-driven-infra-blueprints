@@ -1,0 +1,198 @@
+version: 3
+service: ram
+getters:
+  provider-ram-permission:
+    kind: cloudcontrol
+    service: cloudcontrol
+    operation: get_resource
+    result: ResourceDescription.Properties
+    resourceType: RAM.Permission
+    identifier: [/properties/Arn]
+  provider-ram-permissionassociation:
+    kind: cloudcontrol
+    service: cloudcontrol
+    operation: get_resource
+    result: ResourceDescription.Properties
+    resourceType: RAM.PermissionAssociation
+    identifier: [/properties/ResourceShareArn, /properties/PermissionArn]
+  provider-ram-principalassociation:
+    kind: cloudcontrol
+    service: cloudcontrol
+    operation: get_resource
+    result: ResourceDescription.Properties
+    resourceType: RAM.PrincipalAssociation
+    identifier: [/properties/ResourceShareArn, /properties/Principal]
+  provider-ram-resourceassociation:
+    kind: cloudcontrol
+    service: cloudcontrol
+    operation: get_resource
+    result: ResourceDescription.Properties
+    resourceType: RAM.ResourceAssociation
+    identifier: [/properties/ResourceShareArn, /properties/ResourceArn]
+  provider-ram-resourceshare:
+    kind: cloudcontrol
+    service: cloudcontrol
+    operation: get_resource
+    result: ResourceDescription.Properties
+    resourceType: RAM.ResourceShare
+    identifier: [/properties/Arn]
+  provider-ram-sourceassociation:
+    kind: cloudcontrol
+    service: cloudcontrol
+    operation: get_resource
+    result: ResourceDescription.Properties
+    resourceType: RAM.SourceAssociation
+    identifier: [/properties/ResourceShareArn, /properties/SourceId]
+resourceTypes:
+  RAM.Permission:
+    properties:
+      Name:
+        model: {include: false}
+        display: {show: false, name: Name}
+        access: [create-only]
+        aws: {getter: provider-ram-permission, path: Name, normalize: typed}
+      ResourceType:
+        model: {include: false}
+        display: {show: false, name: ResourceType}
+        access: [create-only]
+        aws: {getter: provider-ram-permission, path: ResourceType, normalize: typed}
+      PolicyTemplate:
+        model: {include: false}
+        display: {show: false, name: PolicyTemplate}
+        access: [create-only]
+        aws: {getter: provider-ram-permission, path: PolicyTemplate, normalize: typed}
+      'Tags[].Key':
+        model: {include: false}
+        display: {show: false, name: 'Tags[].Key'}
+        access: [read-write]
+        aws: {getter: provider-ram-permission, path: 'Tags[].Key', normalize: typed}
+      'Tags[].Value':
+        model: {include: false}
+        display: {show: false, name: 'Tags[].Value'}
+        access: [read-write]
+        aws: {getter: provider-ram-permission, path: 'Tags[].Value', normalize: typed}
+  RAM.PermissionAssociation:
+    properties:
+      PermissionArn:
+        model: {include: false}
+        display: {show: false, name: PermissionArn}
+        access: [create-only]
+        aws: {getter: provider-ram-permissionassociation, path: PermissionArn, normalize: typed}
+      ResourceShareArn:
+        model: {include: false}
+        display: {show: false, name: ResourceShareArn}
+        access: [create-only]
+        aws: {getter: provider-ram-permissionassociation, path: ResourceShareArn, normalize: typed}
+      Replace:
+        model: {include: false}
+        display: {show: false, name: Replace}
+        access: [write-only]
+        source:
+          kind: model
+          location: desired row RAM.PermissionAssociation.Replace
+          constraint: Provider schema declares this property write-only; retain the original Model input.
+          classification: local_metadata
+  RAM.PrincipalAssociation:
+    properties:
+      ResourceShareArn:
+        model: {include: false}
+        display: {show: false, name: ResourceShareArn}
+        access: [create-only]
+        aws: {getter: provider-ram-principalassociation, path: ResourceShareArn, normalize: typed}
+      Principal:
+        model: {include: false}
+        display: {show: false, name: Principal}
+        access: [create-only]
+        aws: {getter: provider-ram-principalassociation, path: Principal, normalize: typed}
+  RAM.ResourceAssociation:
+    properties:
+      ResourceShareArn:
+        model: {include: false}
+        display: {show: false, name: ResourceShareArn}
+        access: [create-only]
+        aws: {getter: provider-ram-resourceassociation, path: ResourceShareArn, normalize: typed}
+      ResourceArn:
+        model: {include: false}
+        display: {show: false, name: ResourceArn}
+        access: [create-only]
+        aws: {getter: provider-ram-resourceassociation, path: ResourceArn, normalize: typed}
+  RAM.ResourceShare:
+    properties:
+      Name:
+        model: {include: false}
+        display: {show: false, name: Name}
+        access: [read-write]
+        aws: {getter: provider-ram-resourceshare, path: Name, normalize: typed}
+      AllowExternalPrincipals:
+        model: {include: false}
+        display: {show: false, name: AllowExternalPrincipals}
+        access: [read-write]
+        aws: {getter: provider-ram-resourceshare, path: AllowExternalPrincipals, normalize: typed}
+      PermissionArns:
+        model: {include: false}
+        display: {show: false, name: PermissionArns}
+        access: [write-only]
+        source:
+          kind: model
+          location: desired row RAM.ResourceShare.PermissionArns
+          constraint: Provider schema declares this property write-only; retain the original Model input.
+          classification: local_metadata
+      Principals:
+        model: {include: false}
+        display: {show: false, name: Principals}
+        access: [write-only]
+        source:
+          kind: model
+          location: desired row RAM.ResourceShare.Principals
+          constraint: Provider schema declares this property write-only; retain the original Model input.
+          classification: local_metadata
+      ResourceArns:
+        model: {include: false}
+        display: {show: false, name: ResourceArns}
+        access: [write-only]
+        source:
+          kind: model
+          location: desired row RAM.ResourceShare.ResourceArns
+          constraint: Provider schema declares this property write-only; retain the original Model input.
+          classification: local_metadata
+      Sources:
+        model: {include: false}
+        display: {show: false, name: Sources}
+        access: [write-only]
+        source:
+          kind: model
+          location: desired row RAM.ResourceShare.Sources
+          constraint: Provider schema declares this property write-only; retain the original Model input.
+          classification: local_metadata
+      ResourceShareConfiguration.ExclusiveAccountAccess:
+        model: {include: false}
+        display: {show: false, name: ResourceShareConfiguration.ExclusiveAccountAccess}
+        access: [read-write]
+        aws: {getter: provider-ram-resourceshare, path: ResourceShareConfiguration.ExclusiveAccountAccess, normalize: typed}
+      ResourceShareConfiguration.RetainSharingOnAccountLeaveOrganization:
+        model: {include: false}
+        display: {show: false, name: ResourceShareConfiguration.RetainSharingOnAccountLeaveOrganization}
+        access: [create-only]
+        aws: {getter: provider-ram-resourceshare, path: ResourceShareConfiguration.RetainSharingOnAccountLeaveOrganization, normalize: typed}
+      'Tags[].Key':
+        model: {include: false}
+        display: {show: false, name: 'Tags[].Key'}
+        access: [read-write]
+        aws: {getter: provider-ram-resourceshare, path: 'Tags[].Key', normalize: typed}
+      'Tags[].Value':
+        model: {include: false}
+        display: {show: false, name: 'Tags[].Value'}
+        access: [read-write]
+        aws: {getter: provider-ram-resourceshare, path: 'Tags[].Value', normalize: typed}
+  RAM.SourceAssociation:
+    properties:
+      ResourceShareArn:
+        model: {include: false}
+        display: {show: false, name: ResourceShareArn}
+        access: [create-only]
+        aws: {getter: provider-ram-sourceassociation, path: ResourceShareArn, normalize: typed}
+      SourceId:
+        model: {include: false}
+        display: {show: false, name: SourceId}
+        access: [create-only]
+        aws: {getter: provider-ram-sourceassociation, path: SourceId, normalize: typed}
