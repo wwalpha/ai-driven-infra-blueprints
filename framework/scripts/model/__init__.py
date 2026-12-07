@@ -42,6 +42,12 @@ def publish_edits(plans, context):
     return _publish_plans(tuple(plans), context)
 
 
+def publish_candidates(candidates, context):
+    """Publish an exact mapping of service entrance Paths to complete file candidates."""
+    publish = module("model/operations.py", "model.operations").publish_candidates
+    return publish(candidates, context)
+
+
 def __getattr__(name):
     if name == "ModelView":
         return module("model/view.py", "model.view").ModelView

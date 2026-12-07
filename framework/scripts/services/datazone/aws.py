@@ -10,6 +10,7 @@ APIS = {
     ("datazone", "list_domains"),
 }
 SDK_OPERATIONS = {"DataZone.Project": "get_project", "DataZone.Domain": "get_domain"}
+CLOUDCONTROL_RESOURCE_TYPES = {"DataZone.PolicyGrant"}
 
 
 def sensitive(prop: str) -> bool:

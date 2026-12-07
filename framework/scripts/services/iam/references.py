@@ -1,6 +1,7 @@
 """IAM reference declarations."""
 
 from ..reference_data import ReferenceTables
+from .design import POLICY_FORMATS
 
 REFERENCES = ReferenceTables(
     ref_attributes={
@@ -45,23 +46,44 @@ REFERENCES = ReferenceTables(
         ("IAM.ManagedPolicy", "Path"): "/",
     },
     special_properties={
-        f"{policy}.Statement{statement}.Condition.{key}{values}": target
-        for policy in (
-            "IAM.Role.AssumeRolePolicyDocument",
-            "IAM.Role.Policies[].PolicyDocument",
-        )
+        f"{policy}.Statement{statement}.Condition.{key}{values}{operand}": target
+        for policy in POLICY_FORMATS
         for statement in ("", "[]")
         for values in ("", "[]")
-        for key, target in (
+        for key, operand, target in (
             (
                 "ArnEquals.aws:SourceArn",
+                "",
+                (("S3.Bucket", "SecretsManager.Secret", "DataZone.Domain"), "Arn"),
+            ),
+            (
+                "ArnLike.aws:SourceArn",
+                "",
                 (("S3.Bucket", "SecretsManager.Secret"), "Arn"),
             ),
-            ("ArnLike.aws:SourceArn", (("S3.Bucket", "SecretsManager.Secret"), "Arn")),
-            ("StringEquals.kms:EncryptionContext:aws:s3:arn", ("S3.Bucket", "Arn")),
+            ("StringEquals.kms:EncryptionContext:aws:s3:arn", "", ("S3.Bucket", "Arn")),
             (
                 "StringLike.kms:EncryptionContext:SecretARN",
+                "",
                 ("SecretsManager.Secret", "Arn"),
+            ),
+            ("StringEquals.sts:ExternalId", "", ("DataZone.Project", "Id")),
+            (
+                "StringEquals.secretsmanager:ResourceTag/AmazonDataZoneDomain",
+                "",
+                ("DataZone.Domain", "Id"),
+            ),
+            ("ArnLike.aws:PrincipalArn", "", (("IAM.Role", "IAM.User"), "Arn")),
+            *(
+                (
+                    "ArnLike.aws:PrincipalArn",
+                    "." + intrinsic,
+                    (
+                        ("DataZone.Project", "DataZone.Connection", "DataZone.Domain"),
+                        ("Id", "ConnectionId"),
+                    ),
+                )
+                for intrinsic in ("Fn::Sub", "Fn::Join")
             ),
         )
     },

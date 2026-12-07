@@ -941,7 +941,7 @@ def test_inventory_is_exactly_the_supported_framework_types():
         kind.removeprefix("AWS::").replace("::", ".") for kind in catalog.resource_types
     }
     assert set(INVENTORY) == types | set(catalog.api_schemas)
-    assert (len(types), len(catalog.api_schemas)) == (189, 2)
+    assert (len(types), len(catalog.api_schemas)) == (200, 2)
 
 
 @pytest.mark.parametrize("kind", sorted(INVENTORY))
@@ -1498,6 +1498,7 @@ def test_route53_query_logging_rejects_log_group_getatt_with_suffix(models):
     [
         ("ArnEquals", "aws:SourceArn", "S3.Bucket"),
         ("ArnEquals", "aws:SourceArn", "SecretsManager.Secret"),
+        ("ArnEquals", "aws:SourceArn", "DataZone.Domain"),
         ("ArnLike", "aws:SourceArn", "S3.Bucket"),
         ("ArnLike", "aws:SourceArn", "SecretsManager.Secret"),
         ("StringEquals", "kms:EncryptionContext:aws:s3:arn", "S3.Bucket"),
@@ -1536,6 +1537,8 @@ def test_iam_condition_arn_contract_and_comparison(
                 if operator.startswith("Arn")
                 else {producer: ("Arn",)}
             )
+            if operator == "ArnEquals":
+                expected["DataZone.Domain"] = ("Arn",)
             assert (REFERENCES.import_targets(field) or {}) == expected
             resolver.validate_attribute(producer, "Arn", field=field)
             assert (

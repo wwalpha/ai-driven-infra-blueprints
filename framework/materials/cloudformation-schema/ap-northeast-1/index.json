@@ -55,6 +55,7 @@
     "AWS::DataZone::EnvironmentBlueprintConfiguration": "aws-datazone-environmentblueprintconfiguration.json",
     "AWS::DataZone::EnvironmentProfile": "aws-datazone-environmentprofile.json",
     "AWS::DataZone::Owner": "aws-datazone-owner.json",
+    "AWS::DataZone::PolicyGrant": "aws-datazone-policygrant.json",
     "AWS::DataZone::Project": "aws-datazone-project.json",
     "AWS::DataZone::ProjectMembership": "aws-datazone-projectmembership.json",
     "AWS::DataZone::ProjectProfile": "aws-datazone-projectprofile.json",

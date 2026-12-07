@@ -12,13 +12,14 @@ from utils.script_loader import module
 from utils.source_reads import FileReads
 
 import model.dependency_index as dependency_index
-from model import prepare_edit, publish_edit, render_model
+from model import prepare_edit, publish_candidates, publish_edit, render_model
 from model.files import find_model, read_resources, trace_model
 from model.format import owner, patch, validate_blocks
 from model.identity import COUNTERS, allocate, preserve_allocation
 from model.pull_review import build
 from model.references import incoming as reference_incoming
 from model.sources import (
+    candidate_source_sets,
     candidate_sources,
     edit_base,
     list_models,
@@ -84,12 +85,44 @@ def allocate_candidate(args):
     }
 
 
+def edit_candidates(args, root):
+    scopes = [scope_for(path) for path in args.model]
+    identities = {(scope.environment, scope.target, scope.service) for scope in scopes}
+    if any(scope.root != root for scope in scopes) or len(identities) != len(scopes):
+        raise ValueError("Model edit requires distinct services from one repository")
+    task_file = _imports_task_contract.normalize_selector(args.task_file)
+    task_adapter = module("model/adapters/task.py", "model.adapters.task")
+    with selected_task(root, task_file), _imports_task_contract.task_reads(root):
+        task = _imports_task_contract.task_snapshot(root, task_file, live=True)
+        operation = model_operation(task.text)
+        if operation is not None:
+            if len(scopes) != 1:
+                raise ValueError("dedicated Model operation requires one service")
+            with task_adapter.source_write_context(
+                root, task_file, snapshot=task
+            ) as context:
+                before = raw_model(scopes[0].path, context.snapshot)
+                sources = candidate_source_sets(
+                    root, args.candidate, (before,), reads=context.snapshot
+                )
+                plan = prepare_edit(before, sources[before.scope.path], context)
+                return publish_edit(plan, context)
+        with task_adapter.edit_write_context(
+            root, identities, task_file, snapshot=task
+        ) as context:
+            baselines = [edit_base(scope.path, context.snapshot) for scope in scopes]
+            sources = candidate_source_sets(
+                root, args.candidate, baselines, reads=context.snapshot
+            )
+            return publish_candidates(sources, context)
+
+
 def execute(args):
     try:
         root = (
             args.repository_root.resolve()
             if args.command in {"list", "index"}
-            else scope_for(args.model).root
+            else scope_for(args.model[0] if args.command == "edit" else args.model).root
         )
         with _imports_task_contract.task_reads(root):
             if args.command in {
@@ -124,41 +157,7 @@ def execute(args):
             elif args.command == "allocate":
                 result = allocate_candidate(args)
             elif args.command == "edit":
-                scope = scope_for(args.model)
-                with (
-                    selected_task(scope.root, args.task_file),
-                    _imports_task_contract.task_reads(scope.root),
-                ):
-                    task = _imports_task_contract.task_snapshot(
-                        scope.root, args.task_file, live=True
-                    )
-                    operation = model_operation(task.text)
-                    task_adapter = module(
-                        "model/adapters/task.py", "model.adapters.task"
-                    )
-                    authority = (
-                        task_adapter.source_write_context(
-                            scope.root, args.task_file, snapshot=task
-                        )
-                        if operation is not None
-                        else task_adapter.edit_write_context(
-                            scope.root,
-                            {(scope.environment, scope.target, scope.service)},
-                            args.task_file,
-                            snapshot=task,
-                        )
-                    )
-                    with authority as context:
-                        reader = edit_base
-                        if operation is not None:
-                            reader = raw_model
-                        snapshot = reader(scope.path, context.snapshot)
-                        candidate, _ = candidate_sources(
-                            scope.root, args.candidate, snapshot
-                        )
-                        paths = publish_edit(
-                            prepare_edit(snapshot, candidate, context), context
-                        )
+                paths = edit_candidates(args, root)
                 result = {"status": "saved", "paths": [str(path) for path in paths]}
             elif args.command == "trace":
                 result = trace_model(args.model, args.key)

@@ -19,6 +19,7 @@ Follow the [common rules](../aws-resource-naming.md) for the common scope, exclu
 
 ## Service-specific constraints
 
+- Policy grants have no AWS name. For several grants in one design, give each an explicit display label and keep its own Resource anchor.
 - Domain `purpose` is optional. Omit the entire component and its separator when it is unset.
 - Project `number` is optional and starts at `01`; use it only when multiple projects share the same application, environment, and purpose.
 - Connection, Environment, Environment profile, and Project profile `number` is optional and starts at `01`; use it only when multiple resources of the same type share the same application, environment, and purpose. Omit the entire component and its separator when it is unset.

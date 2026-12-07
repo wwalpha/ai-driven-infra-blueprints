@@ -54,9 +54,9 @@ def main(argv=None):
     trace.add_argument("model", type=Path)
     trace.add_argument("key")
     edit = commands.add_parser(
-        "edit", help="publish one ordinary properties candidate under the selected Task"
+        "edit", help="validate and publish selected properties candidates under one Task"
     )
-    edit.add_argument("model", type=Path)
+    edit.add_argument("model", type=Path, nargs="+")
     edit.add_argument(
         "--candidate", type=Path, required=True,
         help="external directory containing the repository-relative model hierarchy; not a single properties file",

@@ -137,6 +137,19 @@ def _context_reference(root, context, results, compare, kind, /, left, right, pa
     return outcome.equal
 
 
+def _receiving_operands(prop, context, values, declared):
+    for value in values:
+        forms = declared
+        if isinstance(value, Expression):
+            operands = REFERENCES.comparison_targets(
+                prop + ".Fn::" + value.operation, context
+            )
+            if operands is not None:
+                forms = operands
+        for symbol in expressions.references(value):
+            yield symbol, forms
+
+
 def reference_same(
     left,
     right,
@@ -261,16 +274,18 @@ def reference_same(
         )
         and REFERENCES.context_required_at(prop, context)
     ):
-        for symbol in nested_symbols:
+        for symbol, forms in _receiving_operands(
+            prop, context, (left, right), declared
+        ):
             try:
                 refkind = resource_type(symbol)
             except (KeyError, ValueError, TypeError):
                 return ReferenceDecision(None)
             allowed = {
                 REFERENCES.formal_attribute(refkind, form)
-                for form in declared.get(refkind, ())
+                for form in forms.get(refkind, ())
             }
-            for form in declared.get(refkind, ()):
+            for form in forms.get(refkind, ()):
                 suffix = REFERENCES.attribute_suffix(refkind, form)
                 if suffix and isinstance(left, Expression):
                     try:
@@ -284,7 +299,7 @@ def reference_same(
                         and parts[0]["$attribute"] == suffix[0]
                     ):
                         allowed.add(suffix[0])
-            if refkind not in declared or symbol["$attribute"] not in allowed:
+            if refkind not in forms or symbol["$attribute"] not in allowed:
                 return ReferenceDecision(None)
     elif local_comparison:
         for value in (left, right):

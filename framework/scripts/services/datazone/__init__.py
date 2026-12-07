@@ -14,6 +14,7 @@ DECLARATION = ServiceDeclaration(
         "DataZone.EnvironmentBlueprintConfiguration",
         "DataZone.EnvironmentProfile",
         "DataZone.Owner",
+        "DataZone.PolicyGrant",
         "DataZone.Project",
         "DataZone.ProjectMembership",
         "DataZone.ProjectProfile",

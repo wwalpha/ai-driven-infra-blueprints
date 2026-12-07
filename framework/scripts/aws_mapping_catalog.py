@@ -22,6 +22,7 @@ from utils.script_loader import module
 
 # Request and target inputs whose provenance is independent of the SDK response.
 INPUT_SOURCES = {
+    "DataZone.PolicyGrant.Principal": "model",
     "LakeFormation.DataLakeSettings.MutationType": "model",
     "LakeFormation.Resource.UseServiceLinkedRole": "model",
     "Macie.Session.AwsAccountId": "target",

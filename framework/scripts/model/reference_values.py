@@ -56,11 +56,20 @@ class ReferenceValue:
 def resolve(node, scope, resolver, *, field=None, property_name=None, context=None):
     snapshot, number, resource = resolver.resolve_logical(node.logical_id, scope)
     try:
-        operand = any(token.startswith("Fn::") for token in node.pointer.split("/"))
+        intrinsic = next(
+            (token for token in node.pointer.split("/") if token.startswith("Fn::")),
+            None,
+        )
+        operand_field = field + "." + intrinsic if field and intrinsic else None
+        declared_operand = operand_field and REFERENCES.import_targets(
+            operand_field, context
+        ) is not None
+        operand = intrinsic is not None and not declared_operand
+        receiving = operand_field if declared_operand else field
         resolver.validate_attribute(
             resource[RESOURCE_TYPE_KEY],
             node.attribute,
-            field=field,
+            field=receiving,
             context=context,
             operand=operand,
         )
@@ -103,9 +112,9 @@ def resolve(node, scope, resolver, *, field=None, property_name=None, context=No
                     "Fn::Select reference must be an array of the required type",
                     code="MODEL_REF_TYPE_MISMATCH",
                 )
-        if field and not operand:
+        if receiving and not operand:
             resolver.validate_reference_type(
-                resource[RESOURCE_TYPE_KEY], node.attribute, field
+                resource[RESOURCE_TYPE_KEY], node.attribute, receiving
             )
         terminal = next(
             (

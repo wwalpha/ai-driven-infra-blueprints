@@ -316,10 +316,46 @@ def prepare_edit(
             reader = edit_base
         snapshot = reader(snapshot, policy.snapshot)
 
-    task_file, task_text = policy.snapshot.expected_task
+    _, task_text = policy.snapshot.expected_task
     if MARKER in (task_text or ""):
         snapshot = _imports_model_sources.raw_model(snapshot.scope, policy.snapshot)
+    output = _edit_changes(snapshot, candidate, policy)
+    reads = CandidateReads(policy.snapshot, output)
+    if policy.operation.action == "observed":
+        after = _imports_model_sources.observed_snapshot(snapshot, output)
+    else:
+        after = _edited_snapshot(snapshot, policy, reads)
+        warnings = change_validation.validate_save(snapshot, after, reads)
+        after = after._replace(warnings=tuple(warnings))
+    if policy.operation.action == "observed":
+        verify_observed_outputs = _imports_model_observed.verify_observed_outputs
+        verify_observed_outputs(
+            {path: text.encode("utf-8") for path, text in snapshot.files.items()},
+            output,
+        )
+        changed_keys = {
+            key
+            for key in snapshot.authoritative.keys() | after.authoritative.keys()
+            if snapshot.authoritative.get(key) != after.authoritative.get(key)
+            or (key in snapshot.authoritative) != (key in after.authoritative)
+        }
+        if any(
+            (snapshot.scope.path, key) not in policy.operation.keys for key in changed_keys
+        ):
+            raise ValueError(
+                "observed candidate changed a Row outside the authorized selection"
+            )
+    if policy.operation.action != "edit":
+        preserve_fixed_fields(snapshot, after, policy.operation)
+        preserve_layout(snapshot, after)
+    policy._require_current(output)
+    return EditPlan._prepared(snapshot, after, MappingProxyType(output), policy)
+
+
+def _edit_changes(snapshot, candidate, policy):
     _context(snapshot, policy)
+    if change_validation.identity_for(snapshot) not in policy.operation.scopes:
+        raise ValueError("Model candidate is outside the authorized service set")
     output = {}
     entry = snapshot.scope.path
     for path, text in candidate.items():
@@ -339,38 +375,59 @@ def prepare_edit(
         before = policy.snapshot.read(path)
         if before != (None if text is None else text.encode("utf-8")):
             output[path] = text
-    reads = CandidateReads(policy.snapshot, output)
-    if policy.operation.action == "observed":
-        after = _imports_model_sources.observed_snapshot(snapshot, output)
-    else:
-        after = _imports_model_sources.raw_model(snapshot.scope, reads)
-        after = after._replace(
-            values=_imports_model_sources.projected_values(after.authoritative)
+    return output
+
+
+def _edited_snapshot(before, context, reads):
+    after = _imports_model_sources.raw_model(before.scope, reads)
+    after = after._replace(
+        values=_imports_model_sources.projected_values(after.authoritative)
+    )
+    task_file, task_text = context.snapshot.expected_task
+    verify(before, after, task_file, task_text or "")
+    return after
+
+
+def publish_candidates(candidates, context):
+    """Validate the exact ordinary edit set together, then save it as one transaction."""
+    if (
+        not isinstance(context, _dependency_model_sources.SourceWriteContext)
+        or context.closed
+        or context.operation.action != "edit"
+    ):
+        raise ValueError("Model candidate batch requires ordinary edit authority")
+    _, task_text = context.snapshot.expected_task
+    reviewed = MARKER in (task_text or "")
+    if reviewed and len(candidates) != 1:
+        raise ValueError("AWS pull Review authorizes only one service")
+    baseline = (
+        _imports_model_sources.raw_model
+        if reviewed
+        else _imports_model_sources.edit_base
+    )
+    baselines = {entry: baseline(entry, context.snapshot) for entry in candidates}
+    if {change_validation.identity_for(before) for before in baselines.values()} != set(
+        context.operation.scopes
+    ) or len(baselines) != len(context.operation.scopes):
+        raise ValueError("Model candidate batch must match the authorized service set")
+    edits = {
+        entry: _edit_changes(before, candidates[entry], context)
+        for entry, before in baselines.items()
+    }
+    reads = CandidateReads(
+        context.snapshot,
+        {path: text for changes in edits.values() for path, text in changes.items()},
+    )
+    plans = tuple(
+        EditPlan._prepared(
+            before,
+            _edited_snapshot(before, context, reads),
+            MappingProxyType(edits[entry]),
+            context,
         )
-        verify(snapshot, after, task_file, task_text or "")
-        warnings = change_validation.validate_save(snapshot, after, reads)
-        after = after._replace(warnings=tuple(warnings))
-    if policy.operation.action == "observed":
-        verify_observed_outputs = _imports_model_observed.verify_observed_outputs
-        verify_observed_outputs(
-            {path: text.encode("utf-8") for path, text in snapshot.files.items()},
-            output,
-        )
-        changed_keys = {
-            key
-            for key in snapshot.authoritative.keys() | after.authoritative.keys()
-            if snapshot.authoritative.get(key) != after.authoritative.get(key)
-            or (key in snapshot.authoritative) != (key in after.authoritative)
-        }
-        if any((entry, key) not in policy.operation.keys for key in changed_keys):
-            raise ValueError(
-                "observed candidate changed a Row outside the authorized selection"
-            )
-    if policy.operation.action != "edit":
-        preserve_fixed_fields(snapshot, after, policy.operation)
-        preserve_layout(snapshot, after)
-    policy._require_current(output)
-    return EditPlan._prepared(snapshot, after, MappingProxyType(output), policy)
+        for entry, before in baselines.items()
+    )
+    return _publish_plans(plans, context, candidate_reads=reads)
 
 
 def _verify_published_inputs(context, changes):
@@ -411,7 +468,7 @@ def _callback__publish_plans_finish(changes, context, /):
     _verify_published_inputs(context, changes)
 
 
-def _publish_plans(plans, context):
+def _publish_plans(plans, context, *, candidate_reads=None):
     if (
         context.closed
         or not plans
@@ -427,6 +484,16 @@ def _publish_plans(plans, context):
             raise ValueError("Model batch contains overlapping source writes")
         changes.update(plan.changes)
     try:
+        if context.operation.action == "edit" and (
+            candidate_reads is not None or len(plans) > 1
+        ):
+            change_validation.validate_saves(
+                context.root,
+                ((plan.before, plan.candidate) for plan in plans),
+                candidate_reads
+                if candidate_reads is not None
+                else CandidateReads(context.snapshot, changes),
+            )
         with _dependency_model_sources.publication_lock(context.root) as journal:
             for plan in plans:
                 _context(plan.before, context)

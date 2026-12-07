@@ -34,6 +34,8 @@ from contracts.model import (
     CFN_LOGICAL_ID_KEY,
     MODEL_PENDING_DEPLOY,
     MODEL_UNSET,
+    REFERENCE_PENDING_DEPLOY,
+    REFERENCE_UNRESOLVED,
     RESOURCE_LOGICAL_ID_KEY,
     RESOURCE_TYPE_KEY,
     row_has_resource_prefix,
@@ -67,11 +69,17 @@ from validation.diagnostics import InputValidationError
 import model.importing.inventory as _imports_model_importing_inventory
 from model.core import entries as entries
 from model.core import properties as properties
+from model.core import require_reference_diagnostics
 from model.files import load_model, read_model
 from model.literal_values import projection_conflicts, typed_value, value_shape
-from model.projection import reference_resolver
+from model.projection import (
+    document_references,
+    reference_context_for,
+    reference_resolver,
+)
 from model.reference_nodes import is_reference, nodes
 from model.reference_nodes import parse as parse_model_reference
+from model.reference_nodes import project as project_references
 from model.reference_values import reference_value
 from model.sources import model_paths, scope_for
 
@@ -939,16 +947,43 @@ class Resource:
             except ValueError:
                 reference = None
             if is_reference(reference):
-                scope = scope_for(self.model.path)
-                resolver = reference_resolver(self.model.values, scope, self.ctx.root)
-                resolved = reference_value(
-                    resolver, scope, parse_model_reference(reference), field=prop
+                value = reference
+        if any(nodes(value)):
+            value = self.confirmed_references(row, value)
+        return self.resolve_json(value, norm)
+
+    def confirmed_references(self, row, value):
+        scope = scope_for(self.model.path)
+        resolver = reference_resolver(self.model.values, scope, self.ctx.root)
+        row_id = next((rid for rid, item in self.rows if item is row), None)
+        context = (
+            reference_context_for(
+                self.model.values, row_id, row, value, "", self.ctx.root
+            )
+            if row_id is not None
+            else None
+        )
+        results, diagnostics = document_references(
+            value,
+            resolver=resolver,
+            scope=scope,
+            property_name=row["property"],
+            logical_id=self.spec.get(RESOURCE_LOGICAL_ID_KEY),
+            context=context,
+        )
+        require_reference_diagnostics(
+            [
+                item
+                for item in diagnostics
+                if item["category"] not in {REFERENCE_PENDING_DEPLOY, REFERENCE_UNRESOLVED}
+            ]
+        )
+        for result in results.values():
+            if result.status != "resolved":
+                raise Unresolved(
+                    result.reason or "Model reference requires a confirmed AWS value"
                 )
-                if resolved.status != "resolved":
-                    raise Unresolved(resolved.reason or "Model reference is unresolved")
-                value = resolved.value
-        value = self.resolve_json(value, norm)
-        return value
+        return project_references(value, lambda node: results[node].value)
 
     def resolve_json(self, value, norm="typed"):
         if is_reference(value):
@@ -1013,6 +1048,14 @@ class Resource:
                 _callback_Resource_resolve_json_replace, norm, self, substitutions
             )
             return re.sub(r"\$\{([^}]+)\}", replace, expression)
+        if set(value) == {"Fn::Join"}:
+            delimiter, parts = value["Fn::Join"]
+            parts = self.resolve_json(parts, norm)
+            if not isinstance(delimiter, str) or not isinstance(parts, list) or any(
+                not isinstance(part, str) for part in parts
+            ):
+                raise Unresolved("Fn::Join requires confirmed string operands")
+            return delimiter.join(parts)
         if "Fn::ImportValue" in value:
             name = self.resolve_json(value["Fn::ImportValue"], norm)
             if not isinstance(name, str) or not name:

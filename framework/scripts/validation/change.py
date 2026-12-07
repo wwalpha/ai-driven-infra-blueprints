@@ -138,15 +138,21 @@ def validate_task(
 
 
 def validate_save(before, after, reads):
-    # An edit-base intentionally retains old bytes without assuming old validity.
-    if before.files and not before.authoritative:
-        before = change_plan.comparison_snapshot(before)
-    change = change_plan.compare(before if before.files else None, after)
-    identity = after.scope.environment, after.scope.target, after.scope.service
-    plan = change_plan.ChangePlan(changes={identity: change}, reads=reads)
-    plan.metadata["snapshots"] = {after.scope.path: after}
-    change_plan.collect_contracts(after.scope.root, plan)
-    findings = validate_plan(after.scope.root, plan)
+    return validate_saves(after.scope.root, ((before, after),), reads)
+
+
+def validate_saves(root, candidates, reads):
+    plan = change_plan.ChangePlan(reads=reads)
+    snapshots = plan.metadata["snapshots"] = {}
+    for before, after in candidates:
+        if before.files and not before.authoritative:
+            before = change_plan.comparison_snapshot(before)
+        plan.changes[identity_for(after)] = change_plan.compare(
+            before if before.files else None, after
+        )
+        snapshots[after.scope.path] = after
+    change_plan.collect_contracts(root, plan)
+    findings = validate_plan(root, plan)
     require_complete(findings)
     return findings.warnings
 

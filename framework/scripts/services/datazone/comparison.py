@@ -1,6 +1,9 @@
 """Static DataZone comparison methods; container rules include their recursive contents."""
 
+from comparison.contracts import ResourceContract
 from comparison.methods import properties
+
+from .references import grant_row_contexts
 
 RULES = {
     "DataZone.Connection": properties(
@@ -274,6 +277,14 @@ RULES = {
             Owner.Group.GroupIdentifier
             Owner.User.UserIdentifier
         """,
+    ),
+    "DataZone.PolicyGrant": properties(
+        resource=ResourceContract(
+            contexts=grant_row_contexts,
+            context_properties={"EntityIdentifier": {"EntityType"}},
+        ),
+        objects="Detail Principal",
+        scalars="DomainIdentifier EntityIdentifier EntityType PolicyType",
     ),
     "DataZone.Project": properties(
         objects="""

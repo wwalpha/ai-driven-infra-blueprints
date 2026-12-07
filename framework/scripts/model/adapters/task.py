@@ -113,6 +113,7 @@ def _write_context(root, task_file, *, requested=None, snapshot=None):
     recording_inputs = _imports_validation_cache.recording_inputs
     active_scope = _imports_validation_scope.active_scope
     root = Path(root).resolve()
+    task_file = _imports_task_contract.normalize_selector(task_file)
     with (
         selected_task(root, task_file),
         _imports_task_contract.task_reads(

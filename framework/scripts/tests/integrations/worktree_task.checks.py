@@ -2352,7 +2352,14 @@ def check_model_refactor_integration():
         ):
             output = {target / name: (candidate / name).read_text() for name in sources}
             scope = {("stg", "cde", "service-b")}
-            with edit_write_context(target, scope, state["task_file"]) as context:
+            foreign = "tasks/foreign-000000.md"
+            tasks.start(target, foreign, text.replace(state["task_file"], foreign))
+            with pytest.raises((OSError, ValueError, wt.Blocked), match="foreign"):
+                with edit_write_context(target, scope, foreign.replace("/", "\\")):
+                    pytest.fail("another Task must not grant write authority")
+            (target / foreign).unlink()
+            selector = state["task_file"].replace("/", "\\")
+            with edit_write_context(target, scope, selector) as context:
                 path = next(iter(output))
                 publish_edit(
                     prepare_edit(load_model(path, context.snapshot), output, context),

@@ -87,6 +87,11 @@ CASES = [
         CONTEXT.format(service="glue", tail="crawler/fixture"),
     ),
     (
+        "Glue.Trigger",
+        {"Name": "fixture"},
+        CONTEXT.format(service="glue", tail="trigger/fixture"),
+    ),
+    (
         "Athena.WorkGroup",
         {"Name": "fixture"},
         CONTEXT.format(service="athena", tail="workgroup/fixture"),
@@ -669,8 +674,7 @@ def test_arn_contract_inventory_covers_every_derivable_type():
         )
     }
     assert {kind for kind, _, _ in CASES} == ARN_SHAPES.keys() - generated
-    catalog = DesignSchemaCatalog(FRAMEWORK)
-    assert len(catalog.resource_types) == 189
+    assert len(catalog.resource_types) == 200
     assert set(catalog.api_schemas) == {"Macie.ClassificationJob", "QuickSight.Group"}
     assert all(
         "AWS::" + kind.replace(".", "::") in catalog.resource_types

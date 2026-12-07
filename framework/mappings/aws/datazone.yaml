@@ -92,6 +92,13 @@ getters:
     operation: list_entity_owners
     result: owners[]
     resourceType: DataZone.Owner
+  provider-datazone-policygrant:
+    kind: cloudcontrol
+    service: cloudcontrol
+    operation: get_resource
+    result: ResourceDescription.Properties
+    resourceType: DataZone.PolicyGrant
+    identifier: [/properties/DomainIdentifier, /properties/GrantId, /properties/EntityIdentifier, /properties/EntityType, /properties/PolicyType]
   provider-datazone-project:
     kind: cloudcontrol
     service: cloudcontrol
@@ -774,6 +781,11 @@ resourceTypes:
         display: {show: true, name: Id}
         access: [read-only]
         aws: {getter: sdk-datazone-domain, path: id, normalize: typed}
+      RootDomainUnitId:
+        model: {include: true}
+        display: {show: true, name: RootDomainUnitId}
+        access: [read-only]
+        aws: {getter: sdk-datazone-domain, path: rootDomainUnitId, normalize: typed}
       Description:
         model: {include: false}
         display: {show: false, name: Description}
@@ -1089,6 +1101,47 @@ resourceTypes:
         display: {show: false, name: Owner.User.UserIdentifier}
         access: [write-only, create-only]
         aws: {getter: sdk-datazone-owner, path: user.userId, normalize: typed}
+  DataZone.PolicyGrant:
+    properties:
+      GrantId:
+        model: {include: true}
+        display: {show: true, name: GrantId}
+        access: [read-only]
+        aws: {getter: provider-datazone-policygrant, path: GrantId, normalize: id}
+      DomainIdentifier:
+        model: {include: true}
+        display: {show: true, name: DomainIdentifier}
+        access: [create-only]
+        aws: {getter: provider-datazone-policygrant, path: DomainIdentifier, normalize: id}
+      EntityIdentifier:
+        model: {include: true}
+        display: {show: true, name: EntityIdentifier}
+        access: [create-only]
+        aws: {getter: provider-datazone-policygrant, path: EntityIdentifier, normalize: id}
+      EntityType:
+        model: {include: true}
+        display: {show: true, name: EntityType}
+        access: [create-only]
+        aws: {getter: provider-datazone-policygrant, path: EntityType, normalize: typed}
+      PolicyType:
+        model: {include: true}
+        display: {show: true, name: PolicyType}
+        access: [create-only]
+        aws: {getter: provider-datazone-policygrant, path: PolicyType, normalize: typed}
+      Detail:
+        model: {include: true}
+        display: {show: true, name: Detail}
+        access: [create-only]
+        aws: {getter: provider-datazone-policygrant, path: Detail, normalize: json}
+      Principal:
+        model: {include: true}
+        display: {show: true, name: Principal}
+        access: [create-only]
+        source:
+          kind: model
+          location: desired row DataZone.PolicyGrant.Principal
+          constraint: The complete Principal document can include write-only Project and DomainUnit grant filters.
+          classification: local_metadata
   DataZone.Project:
     properties:
       DomainId:

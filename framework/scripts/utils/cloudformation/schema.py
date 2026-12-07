@@ -388,6 +388,16 @@ class CloudFormationSchemaCatalog:
             errors.append(f"must be one of {node['enum']}")
         if "const" in node and value != node["const"]:
             errors.append(f"must equal {node['const']!r}")
+        if "oneOf" in node:
+            document = self.schema(resource_type) if resource_type else {}
+            matches = sum(
+                not self._item_errors(
+                    self._resolve(document, branch), value, resource_type, property_path
+                )
+                for branch in node["oneOf"]
+            )
+            if matches != 1:
+                errors.append("must satisfy exactly one alternative (oneOf)")
         if isinstance(value, str):
             if "minLength" in node and len(value) < node["minLength"]:
                 errors.append(f"length must be >= {node['minLength']}")
@@ -451,6 +461,8 @@ class CloudFormationSchemaCatalog:
                     if not native_type_errors({"type": kind}, value)
                 ),
             }
+        elif "type" not in node and isinstance(value, (dict, list)):
+            node = {**node, "type": "object" if isinstance(value, dict) else "array"}
         if isinstance(value, str) and resource_type is not None:
             dynamic_errors = self._dynamic_reference_errors(
                 resource_type, property_path, value

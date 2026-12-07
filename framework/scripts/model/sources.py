@@ -943,45 +943,60 @@ def candidate_sources(
     directory: str | Path,
     before: ModelSnapshot,
 ) -> tuple[dict[Path, str | None], ModelSnapshot]:
-    """A complete selected-service properties candidate never grants producer write access."""
+    """Read a complete single-service candidate for existing callers."""
+    output = candidate_source_sets(root, directory, (before,))[before.scope.path]
+    after = raw_model(before.scope, CandidateReads(FileReads(), output))
+    after = after._replace(values=projected_values(after.authoritative))
+    return {
+        path: text for path, text in output.items() if before.files.get(path) != text
+    }, after
+
+
+def candidate_source_sets(root, directory, baselines, *, reads=None):
+    """Read the complete properties files for exactly the selected services."""
     directory = Path(directory).absolute()
-    if directory.is_relative_to(root):
+    if ".." in directory.parts or directory.is_symlink():
+        raise ValueError("unsafe Model candidate directory: " + str(directory))
+    directory = directory.resolve()
+    if directory.is_relative_to(root) or root.is_relative_to(directory):
         raise ValueError("Model properties candidate must be outside the repository")
-    if not directory.exists():
+    reads = FileReads() if reads is None else reads
+    kind = reads.kind(directory)
+    if kind == "missing":
         raise ValueError("Model candidate path does not exist: " + str(directory))
-    if directory.is_file():
+    if kind == "file":
         raise ValueError(
             "Model candidate must be a directory, not a file. Pass an external "
             "candidate directory containing model/<environment>/<target>/<service>.properties."
         )
-    if not directory.is_dir():
+    if kind != "dir":
         raise ValueError(
             "Model candidate must be an external directory: " + str(directory)
         )
-    output = {}
-    for path in directory.rglob("*"):
-        safe(directory, path)
-        if path.is_dir():
+    outputs = {before.scope.path: {} for before in baselines}
+    for path in reads.select(directory, "*", recursive=True):
+        _safe(directory, path, reads)
+        if reads.kind(path) == "dir":
             continue
         destination = root / path.relative_to(directory)
-        if not path.is_file() or source_scope(root, destination) != before.scope:
+        if reads.kind(path) != "file":
+            raise ValueError("unsafe Model candidate file: " + str(path))
+        entry = source_scope(root, destination).path
+        if entry not in outputs:
             raise ValueError(
                 "Model candidate is outside the selected service: " + str(path)
             )
-        output[destination] = path.read_bytes().decode("utf-8")
-    if before.scope.path not in output:
-        raise ValueError(
-            "Model requires a complete properties candidate including its entrance"
-        )
-    output.update({path: None for path in before.files if path not in output})
-    after = raw_model(before.scope, CandidateReads(FileReads(), output))
-    after = after._replace(values=projected_values(after.authoritative))
-    return {
-        path: text
-        for path, text in output.items()
-        if (path.read_bytes() if path.is_file() else None)
-        != (None if text is None else text.encode("utf-8"))
-    }, after
+        output = outputs[entry]
+        output[destination] = reads.read(path).decode("utf-8")
+    for before in baselines:
+        output = outputs[before.scope.path]
+        if before.scope.path not in output:
+            raise ValueError(
+                "Model requires a complete properties candidate including its entrance: "
+                + str(before.scope.path)
+            )
+        output.update({path: None for path in before.files if path not in output})
+    return outputs
 
 
 def edit_base(path: Path, reads: ReadContext) -> ModelSnapshot:

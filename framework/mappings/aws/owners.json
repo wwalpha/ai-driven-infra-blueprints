@@ -53,6 +53,7 @@
   "DataZone.EnvironmentBlueprintConfiguration": "datazone",
   "DataZone.EnvironmentProfile": "datazone",
   "DataZone.Owner": "datazone",
+  "DataZone.PolicyGrant": "datazone",
   "DataZone.Project": "datazone",
   "DataZone.ProjectMembership": "datazone",
   "DataZone.ProjectProfile": "datazone",

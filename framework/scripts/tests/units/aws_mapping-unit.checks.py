@@ -189,7 +189,7 @@ def check_v3_registry():
         getters,
         len(apis),
         len(set(apis)),
-    ) == (200, 53, 51, 66, 88, 87)
+    ) == (201, 53, 51, 66, 88, 87)
     stack = m.service_module("cloudformation-stacks")
     assert stack.STACK_TYPE == "CloudFormation.Stack"
     assert all(
@@ -388,6 +388,24 @@ def check_v3_registry():
         "normalize": "typed",
     }
     domain_version.update(getter="provider-datazone-domain", path="DomainVersion")
+    root_unit = baseline_properties["datazone"]["DataZone.Domain"].pop("RootDomainUnitId")
+    assert root_unit["access"] == ["read-only"]
+    assert root_unit["aws"] == {
+        "getter": "sdk-datazone-domain", "path": "rootDomainUnitId", "normalize": "typed",
+    }
+    grant = baseline_properties["datazone"].pop("DataZone.PolicyGrant")
+    assert set(grant) == {
+        "GrantId", "DomainIdentifier", "EntityIdentifier", "EntityType",
+        "PolicyType", "Detail", "Principal",
+    }
+    assert all(item["model"]["include"] and item["display"]["show"] for item in grant.values())
+    assert grant["Detail"]["aws"]["normalize"] == "json"
+    assert "aws" not in grant["Principal"]
+    assert grant["Principal"]["source"]["classification"] == "local_metadata"
+    assert definitions["datazone"].pop("provider-datazone-policygrant")["identifier"] == [
+        "/properties/DomainIdentifier", "/properties/GrantId", "/properties/EntityIdentifier",
+        "/properties/EntityType", "/properties/PolicyType",
+    ]
     metadata["quicksight"]["APIS"].remove(("quicksight", "describe_group"))
     table_id = baseline_properties["glue"]["Glue.Table"]["Id"]
     assert table_id["model"]["include"] and table_id["source"] == {

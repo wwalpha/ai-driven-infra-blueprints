@@ -53,6 +53,7 @@
   "DataZone.EnvironmentBlueprintConfiguration": "independent",
   "DataZone.EnvironmentProfile": "independent",
   "DataZone.Owner": "independent",
+  "DataZone.PolicyGrant": "independent",
   "DataZone.Project": "independent",
   "DataZone.ProjectMembership": "independent",
   "DataZone.ProjectProfile": "independent",
