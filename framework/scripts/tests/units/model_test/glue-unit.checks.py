@@ -26,24 +26,26 @@ if not __debug__:
 SECRET_ARN = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:fixture-AbCd12"
 SECRET_PROP = "Glue.Connection.ConnectionInput.AuthenticationConfiguration.SecretArn"
 ATHENA_PROP = "Glue.Connection.ConnectionInput.AthenaProperties"
+CONNECTION_PROPERTIES = "Glue.Connection.ConnectionInput.ConnectionProperties"
 
 
-def glue_snapshot(root, observed=SECRET_ARN, attribute="Arn", duplicate=False):
+def glue_snapshot(
+    root, observed=SECRET_ARN, attribute="Arn", duplicate=False, connection_properties=None
+):
     project = load_fixture("audit/base")[0]["project"]
     (root / "project.json").write_text(json.dumps(project), encoding="utf-8")
-    consumer = ReferenceFixture.model(
-        "Glue.Connection",
-        "Glue_Connection_001",
-        {
-            "CatalogId": "123456789012",
-            "ConnectionInput.Name": "fixture-connection",
-            "ConnectionInput.ConnectionType": "JDBC",
-            "ConnectionInput.AthenaProperties": {"workgroup": "primary"},
-            "ConnectionInput.AuthenticationConfiguration.SecretArn": ReferenceFixture.ref(
-                "SecretsManager_Secret_001", attribute
-            ),
-        },
-    )
+    properties = {
+        "CatalogId": "123456789012",
+        "ConnectionInput.Name": "fixture-connection",
+        "ConnectionInput.ConnectionType": "JDBC",
+        "ConnectionInput.AthenaProperties": {"workgroup": "primary"},
+        "ConnectionInput.AuthenticationConfiguration.SecretArn": ReferenceFixture.ref(
+            "SecretsManager_Secret_001", attribute
+        ),
+    }
+    if connection_properties is not None:
+        properties["ConnectionInput.ConnectionProperties"] = connection_properties
+    consumer = ReferenceFixture.model("Glue.Connection", "Glue_Connection_001", properties)
     producer = ReferenceFixture.model(
         "SecretsManager.Secret",
         "SecretsManager_Secret_001",
@@ -176,6 +178,119 @@ def test_glue_runtime_secret_identity(tmp_path, response, actual, fail, expected
     assert any(
         api == ("secretsmanager", "describe-secret") and args == {"SecretId": "fixture"}
         for api, args, _ in cli.calls
+    )
+
+
+@pytest.mark.parametrize(
+    "outcome, expected",
+    [
+        ("match", "match"),
+        ("different_url", "difference"),
+        ("access_denied", "design_unresolved"),
+        ("wrong_identity", "design_unresolved"),
+        ("duplicate_name", "design_unresolved"),
+    ],
+)
+def test_glue_nested_sub_secret_reference(tmp_path, outcome, expected):
+    reference = ReferenceFixture.ref("SecretsManager_Secret_001", "Arn")
+    properties = {
+        "SECRET_ID": {"Fn::Sub": ["${Secret}", {"Secret": reference}]},
+        "JDBC_CONNECTION_URL": "jdbc:postgresql://fixture/db",
+    }
+    source, embedded = glue_snapshot(
+        tmp_path,
+        observed=None,
+        duplicate=outcome == "duplicate_name",
+        connection_properties=properties,
+    )
+    assert SECRET_ARN not in source
+    cli = glue_cli({"workgroup": "primary"})
+    cli.responses[("glue", "get-connection")]["Connection"]["ConnectionProperties"] = {
+        "SECRET_ID": SECRET_ARN,
+        "JDBC_CONNECTION_URL": properties["JDBC_CONNECTION_URL"]
+        + ("-other" if outcome == "different_url" else ""),
+    }
+    call = ("secretsmanager", "describe-secret")
+    cli.responses[call] = {
+        "Name": "wrong" if outcome == "wrong_identity" else "fixture",
+        "ARN": SECRET_ARN,
+    }
+    if outcome == "access_denied":
+        cli.responses[call] = {
+            "$error": json.dumps({"Code": "AccessDenied", "Message": "private detail"})
+        }
+    namespace = generated(source, tmp_path)
+    _, _, records = namespace["audit"](embedded, None, cli)
+    record = next(r for r in records if r["propertiesKey"] == CONNECTION_PROPERTIES)
+    assert record["status"] == expected, record
+    if expected == "design_unresolved":
+        assert "Design reference unresolved" in record["reason"]
+        assert {
+            "access_denied": "AccessDenied",
+            "wrong_identity": "does not match the Model",
+            "duplicate_name": "no confirmed producer observation",
+        }[outcome] in record["reason"], record["reason"]
+        assert "private detail" not in record["reason"]
+    else:
+        assert record["designValue"] == {
+            "SECRET_ID": SECRET_ARN,
+            "JDBC_CONNECTION_URL": properties["JDBC_CONNECTION_URL"],
+        }
+    assert SECRET_ARN not in json.dumps(embedded)
+    assert [(api, args) for api, args, _ in cli.calls if api[0] == "secretsmanager"] == (
+        [] if outcome == "duplicate_name" else [(call, {"SecretId": "fixture"})]
+    )
+    assert any(api == ("glue", "get-connection") for api, _, _ in cli.calls)
+
+
+@pytest.mark.parametrize("identifier_mismatch", [False, True])
+def test_glue_trigger_cloudcontrol_audit(tmp_path, identifier_mismatch):
+    inputs, _ = load_fixture("audit/base")
+    properties = {
+        "Name": "fixture-trigger",
+        "Type": "SCHEDULED",
+        "Description": "expected description",
+        "Actions": [{"JobName": "fixture-job"}],
+        "Schedule": "cron(0 0 * * ? *)",
+    }
+    inputs.update(
+        service="glue",
+        model=ReferenceFixture.model("Glue.Trigger", "Glue_Trigger_001", properties),
+    )
+    source = prepare(tmp_path, inputs)
+    cli = CLI(
+        {
+            ("cloudcontrol", "get-resource"): {
+                "ResourceDescription": {
+                    "Identifier": properties["Name"],
+                    "Properties": json.dumps(
+                        {**properties, "Description": "actual description"}
+                    ),
+                }
+            }
+        }
+    )
+    namespace = generated(source, tmp_path)
+    embedded = namespace["SNAPSHOT"]
+    if identifier_mismatch:
+        embedded["mappings"]["glue"]["getters"]["provider-glue-trigger"]["identifier"] = [
+            "/properties/Description"
+        ]
+    _, _, records = namespace["audit"](embedded, None, cli)
+    cloud_calls = [(api, args) for api, args, _ in cli.calls if api[0] != "sts"]
+    if identifier_mismatch:
+        assert len(records) == len(properties)
+        assert all(r["status"] == "design_unresolved" for r in records), records
+        assert not cloud_calls
+        return
+    assert {r["propertiesKey"]: r["status"] for r in records} == {
+        "Glue.Trigger." + prop: "difference" if prop == "Description" else "match"
+        for prop in properties
+    }, records
+    assert cloud_calls and all(
+        api == ("cloudcontrol", "get-resource")
+        and args == {"TypeName": "AWS::Glue::Trigger", "Identifier": properties["Name"]}
+        for api, args in cloud_calls
     )
 
 

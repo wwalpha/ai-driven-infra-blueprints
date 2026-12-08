@@ -185,6 +185,12 @@ def engine(snapshot):
     sys.modules[m.__name__] = m
     exec(compile(snapshot["engine"], "<existing-comparator>", "exec"), m.__dict__)
     m._imports_iac_values = m
+    m._imports_model_importing_inventory = m
+    m.comparator = lambda: m
+    provider_inventory = SimpleNamespace(
+        schema=snapshot["cloudControlSchemas"].__getitem__
+    )
+    m.inventory_for = lambda ctx: provider_inventory
     m.SERVICES = tuple(snapshot["adapters"])
     adapters = {}
     for name, source in snapshot["adapters"].items():
@@ -239,6 +245,7 @@ def engine(snapshot):
         projection.__dict__,
     )
     mapped = ModuleType("aws_mapping_compare")
+    mapped._imports_model_importing_inventory = m
     mapped.select, mapped.module, mapped.project = (
         m.select,
         projection.module,
@@ -751,41 +758,54 @@ def resolve_endpoint_aliases(m, ctx, snapshot):
                 )
 
 
+def describe_secret_arn(m, ctx, producer):
+    name = producer["secretName"]
+    adapter = m.service_module("secrets-manager")
+    resource = SimpleNamespace(kind="SecretsManager.Secret", value=lambda prop: name)
+    record = adapter.fetch(ctx, resource, "base")
+    arn = record.get("ARN")
+    expected = (
+        "arn:"
+        + producer["partition"]
+        + ":secretsmanager:"
+        + ctx.target[AWS_REGION_KEY]
+        + ":"
+        + m.execution_account(ctx.target)
+        + ":secret:"
+        + name
+        + "-"
+    )
+    if (
+        record.get("Name") != name
+        or not isinstance(arn, str)
+        or not arn.startswith(expected)
+        or re.fullmatch(r"[A-Za-z0-9]{6}", arn[len(expected) :]) is None
+    ):
+        raise m.Unresolved("Secret identity response does not match the Model")
+    return arn
+
+
 def resolve_secret_references(m, ctx, snapshot):
     for rows in snapshot["referenceRows"].values():
         for row in rows.values():
             producer = row.get("producer") or {}
-            name = producer.get("secretName")
-            if row["status"] != "logical_only" or not name:
+            references = row.get("secretReferences", {})
+            if producer.get("secretName"):
+                references = {"": producer}
+            if row["status"] != "logical_only" or not references:
                 continue
+            pointer = ""
             try:
-                adapter = m.service_module("secrets-manager")
-                resource = SimpleNamespace(
-                    kind="SecretsManager.Secret", value=lambda prop, name=name: name
-                )
-                record = adapter.fetch(ctx, resource, "base")
-                arn = record.get("ARN")
-                expected = (
-                    "arn:"
-                    + producer["partition"]
-                    + ":secretsmanager:"
-                    + ctx.target[AWS_REGION_KEY]
-                    + ":"
-                    + m.execution_account(ctx.target)
-                    + ":secret:"
-                    + name
-                    + "-"
-                )
-                if (
-                    record.get("Name") != name
-                    or not isinstance(arn, str)
-                    or not arn.startswith(expected)
-                    or re.fullmatch(r"[A-Za-z0-9]{6}", arn[len(expected) :]) is None
-                ):
-                    raise ValueError(
-                        "Secret identity response does not match the Model"
+                values = {}
+                for pointer, producer in references.items():
+                    values[pointer] = describe_secret_arn(m, ctx, producer)
+                if "" in values:
+                    value = values[""]
+                else:
+                    value = m.project_references(
+                        row["expression"], lambda node, values=values: values[node.pointer]
                     )
-                row.update(status="resolved", value=arn, reason="")
+                row.update(status="resolved", value=value, reason="")
             except (
                 m.AcquisitionError,
                 m.Unresolved,
@@ -794,9 +814,13 @@ def resolve_secret_references(m, ctx, snapshot):
                 KeyError,
                 AttributeError,
             ) as error:
-                row["reason"] = "Producer observation unavailable: " + getattr(
-                    error, "code", type(error).__name__
+                detail = (
+                    str(error)
+                    if isinstance(error, m.Unresolved)
+                    else getattr(error, "code", type(error).__name__)
                 )
+                location = f" at {pointer}" if pointer else ""
+                row["reason"] = f"Producer observation unavailable{location}: {detail}"
 
 
 def audit_resources(model):

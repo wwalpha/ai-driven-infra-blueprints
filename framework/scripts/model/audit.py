@@ -27,6 +27,7 @@ from contracts import mapping as _mapping_contract
 from contracts import model as _model_contract
 from contracts import repository as _repository_contract
 from contracts import target as _target_contract
+from contracts.mapping import MAPPING_RESOURCE_TYPE_KEY
 from contracts.model import (
     CFN_LOGICAL_ID_KEY,
     MODEL_PENDING_DEPLOY,
@@ -46,6 +47,7 @@ from task_contract_core import SELECTOR as SELECTOR
 from task_contract_core import status as status
 from task_contract_core import task_revision as task_revision
 from utils.aws_catalogs import catalog_outputs
+from utils.aws_schemas import schemas_for
 from utils.aws_sdk import aws_runtime
 from utils.comparison_rows import Unresolved
 from utils.input_cache import input_scope, input_text
@@ -56,6 +58,7 @@ import model.identity as _imports_model_identity
 import model.sources as _imports_model_sources
 from model.audit_runtime import observed_identifier
 from model.core import ReferenceDiagnosticError, entries, literal
+from model.importing.discovery import type_name
 from model.literal_values import value_shape
 from model.projection import (
     document_references,
@@ -64,7 +67,7 @@ from model.projection import (
     reference_resolver,
     resource_display_rows,
 )
-from model.reference_nodes import nodes, parse, project
+from model.reference_nodes import nodes, parse, project, reference_document
 from model.reference_values import confirmed, reference_value
 from model.render import display_name
 from model.sources import load_model, model_paths, publication_lock
@@ -579,7 +582,50 @@ def dependencies(root, target, selected, *, model_references=True):
 
 
 def _callback_reference_rows_value(resolutions, /, node):
-    return resolutions[node].value
+    resolution = resolutions[node]
+    return (
+        resolution.value
+        if resolution.status == "resolved"
+        else reference_document(node)
+    )
+
+
+def secret_reference_producer(resolver, scope, node):
+    if node.attribute not in {"Id", "Arn"}:
+        return None
+    try:
+        source, number, spec = resolver.resolve_logical(node.logical_id, scope)
+    except ReferenceDiagnosticError:
+        return None
+    if spec[RESOURCE_TYPE_KEY] != "SecretsManager.Secret":
+        return None
+
+    names = []
+    all_names = Counter()
+    for key, item in entries(source.authoritative, "desired.row."):
+        owned = key.rpartition("-")[0] == number
+        if item["property"] == "SecretsManager.Secret.Name":
+            name = literal(item["value"])
+            all_names[name] += 1
+            if owned:
+                names.append(name)
+        elif (
+            owned
+            and item["property"]
+            in {"SecretsManager.Secret.Id", "SecretsManager.Secret.Arn"}
+            and "observed.row." + key + ".value" in source.authoritative
+        ):
+            return None
+    if len(names) != 1:
+        return None
+    name = names[0]
+    if (
+        all_names[name] != 1
+        or name in {"UNSET", MODEL_PENDING_DEPLOY}
+        or not re.fullmatch(r"[A-Za-z0-9/_+=.@-]{1,512}", name)
+    ):
+        return None
+    return {"logicalId": node.logical_id, "attribute": node.attribute, "secretName": name}
 
 
 def reference_rows(root, models):
@@ -611,63 +657,17 @@ def reference_rows(root, models):
             )
             statuses = sorted({value.status for value in resolutions.values()})
             resolved = not diagnostics and statuses == ["resolved"]
-            producer = None
-            if (
-                statuses == ["logical_only"]
-                and not diagnostics
-                and len(references) == 1
-                and document
-                == {
-                    MODEL_REF_KEY: {
-                        REFERENCE_LOGICAL_ID_KEY: references[0].logical_id,
-                        "attribute": references[0].attribute,
-                    }
-                }
-                and references[0].attribute in {"Id", "Arn"}
-            ):
-                try:
-                    source, number, spec = resolver.resolve_logical(
-                        references[0].logical_id, data.scope
-                    )
-                    secret_rows = [
-                        (key, item)
-                        for key, item in entries(source.authoritative, "desired.row.")
-                        if key.rpartition("-")[0] == number
-                    ]
-                    names = [
-                        literal(item["value"])
-                        for _, item in secret_rows
-                        if item["property"] == "SecretsManager.Secret.Name"
-                    ]
-                    hidden = [
-                        key
-                        for key, item in secret_rows
-                        if item["property"]
-                        in {"SecretsManager.Secret.Id", "SecretsManager.Secret.Arn"}
-                    ]
-                    all_names = [
-                        literal(item["value"])
-                        for _, item in entries(source.authoritative, "desired.row.")
-                        if item["property"] == "SecretsManager.Secret.Name"
-                    ]
-                    if (
-                        spec[RESOURCE_TYPE_KEY] == "SecretsManager.Secret"
-                        and len(names) == 1
-                        and all_names.count(names[0]) == 1
-                        and re.fullmatch(r"[A-Za-z0-9/_+=.@-]{1,512}", names[0])
-                        and names[0] not in {"UNSET", MODEL_PENDING_DEPLOY}
-                        and not any(
-                            "observed.row." + key + ".value" in source.authoritative
-                            for key in hidden
-                        )
-                    ):
-                        producer = {
-                            "logicalId": references[0].logical_id,
-                            "attribute": references[0].attribute,
-                            "secretName": names[0],
-                        }
-                except ReferenceDiagnosticError:
-                    pass
+            runtime_secrets = {
+                node.pointer: secret_reference_producer(resolver, data.scope, node)
+                for node, resolution in resolutions.items()
+                if not diagnostics and resolution.status == "logical_only"
+            }
+            producer = runtime_secrets.get("")
+            nested_secrets = (
+                bool(runtime_secrets)
+                and "" not in runtime_secrets
+                and all(runtime_secrets.values())
+            )
             if (
                 row["property"]
                 in {
@@ -710,50 +710,72 @@ def reference_rows(root, models):
                                 producer["endpointId"] = identity.value
                     except ReferenceDiagnosticError:
                         pass
-            value = None
-            if resolved:
-                value = project(
+            value = expression = None
+            if resolved or nested_secrets:
+                projected = project(
                     document,
                     _bind_framework_callback(
                         _callback_reference_rows_value, resolutions
                     ),
                 )
-                value = execution_document(
-                    value, root, property_name=row["property"], scope=data.scope
+                projected = execution_document(
+                    projected, root, property_name=row["property"], scope=data.scope
                 )
+                if resolved:
+                    value = projected
+                else:
+                    expression = projected
                 if producer:
                     if row["property"] == "Route53.RecordSet.AliasTarget.DNSName" and (
                         not isinstance(value, str) or not value
                     ):
                         resolved = False
                         value = None
-            rows[rid] = {
-                **({"producer": producer, "expression": document} if producer else {}),
-                "status": "resolved"
-                if resolved
-                else statuses[0]
-                if len(statuses) == 1
+            status = "unresolved"
+            if resolved:
+                status = "resolved"
+            elif nested_secrets:
+                status = "logical_only"
+            elif (
+                len(statuses) == 1
                 and statuses[0] != "resolved"
                 and not any(
                     d.get("category") in {"MODEL_NEEDS_FIX", "FRAMEWORK_UNSUPPORTED"}
                     for d in diagnostics
                 )
-                else "unresolved",
+            ):
+                status = statuses[0]
+            reason = "; ".join(
+                dict.fromkeys(
+                    d.get("code", "reference.unresolved") + ": " + d["message"]
+                    for d in diagnostics
+                )
+            )
+            if not resolved and not reason:
+                missing = [
+                    pointer
+                    for pointer, secret in runtime_secrets.items()
+                    if pointer and secret is None
+                ]
+                if missing:
+                    reason = "no confirmed producer observation at " + ", ".join(missing)
+                else:
+                    reason = (
+                        ", ".join(statuses)
+                        if statuses != ["resolved"]
+                        else "Producer output expression unresolved"
+                    )
+            rows[rid] = {
+                **({"producer": producer, "expression": document} if producer else {}),
+                **(
+                    {"secretReferences": runtime_secrets, "expression": expression}
+                    if nested_secrets
+                    else {}
+                ),
+                "status": status,
                 "value": value,
                 "diagnostics": diagnostics,
-                "reason": "; ".join(
-                    dict.fromkeys(
-                        (d.get("code", "reference.unresolved") + ": " + d["message"])
-                        for d in diagnostics
-                    )
-                )
-                or (
-                    ""
-                    if resolved
-                    else ", ".join(statuses)
-                    if statuses != ["resolved"]
-                    else "Producer output expression unresolved"
-                ),
+                "reason": reason,
             }
         if rows:
             result[name] = rows
@@ -839,6 +861,26 @@ def build_snapshot(root, environment, selector, service):
     return _build(root, environment, selector, service, False)
 
 
+def cloudcontrol_schemas(m, catalog, mappings):
+    """Embed the provider schema fields that authorize Cloud Control reads."""
+    kinds = {
+        getter[MAPPING_RESOURCE_TYPE_KEY]
+        for service, mapping in mappings.items()
+        for getter in mapping["getters"].values()
+        if getter.get("kind") == "cloudcontrol"
+        and getter[MAPPING_RESOURCE_TYPE_KEY]
+        in getattr(m.service_module(service), "CLOUDCONTROL_RESOURCE_TYPES", ())
+    }
+    result = {}
+    for kind in sorted(kinds):
+        schema = catalog.cloudformation(type_name(kind))
+        result[kind] = {
+            "primaryIdentifier": schema.get("primaryIdentifier", ()),
+            "handlers": {"read": {}} if "read" in schema.get("handlers", {}) else {},
+        }
+    return result
+
+
 def _build(root, environment, selector, service, standalone):
     m = module("model/adapters/aws.py", "model.adapters.aws")
     project_source = (root / PROJECT_FILENAME).read_bytes().decode("utf-8")
@@ -855,10 +897,14 @@ def _build(root, environment, selector, service, standalone):
     runtime_models = dependencies(root, target, path, model_references=False)
     resolved_rows = reference_rows(root, runtime_models)
     secret_producers = [
-        row["producer"]
+        producer
         for rows in resolved_rows.values()
         for row in rows.values()
-        if row.get("producer", {}).get("secretName")
+        for producer in (
+            row.get("producer", {}),
+            *row.get("secretReferences", {}).values(),
+        )
+        if producer.get("secretName")
     ]
     if secret_producers:
         partition = (
@@ -1234,6 +1280,9 @@ def _build(root, environment, selector, service, standalone):
         scripts / "model/reference_nodes.py",
         ["ReferenceNode", "is_reference", "parse", "nodes"],
     )
+    engine += definitions(scripts / "model/reference_nodes.py", ["project"]).replace(
+        "project(", "project_references("
+    )
     engine += "parse_model_reference = parse\n"
     engine += definitions(
         scripts / "utils/cloudformation/schema.py", ["native_type_errors"]
@@ -1289,6 +1338,11 @@ def _build(root, environment, selector, service, standalone):
         ["identifier"],
     )
     engine += definitions(
+        scripts / "model/importing/inventory.py",
+        ["cloudcontrol_value", "pointer_value", "properties_json"],
+    )
+    engine += definitions(scripts / "model/importing/discovery.py", ["type_name"])
+    engine += definitions(
         scripts / "services/route53/inventory.py",
         ["route53_pages", "route53_projection"],
     )
@@ -1299,15 +1353,7 @@ def _build(root, environment, selector, service, standalone):
         for name in sorted(
             set(mappings)
             | {"iam", "kms"}
-            | (
-                {"secrets-manager"}
-                if any(
-                    row.get("producer", {}).get("secretName")
-                    for rows in resolved_rows.values()
-                    for row in rows.values()
-                )
-                else set()
-            )
+            | ({"secrets-manager"} if secret_producers else set())
             | (
                 {"vpc-endpoint"}
                 if any(
@@ -1429,6 +1475,7 @@ def _build(root, environment, selector, service, standalone):
         "exclusions": exclusions,
         "outputs": outputs,
         "mappings": mappings,
+        "cloudControlSchemas": cloudcontrol_schemas(m, schemas_for(ROOT), mappings),
         "adapters": adapters,
         "engine": engine,
         "projection": projection,
