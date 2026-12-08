@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from pathlib import Path
 from typing import TypeAlias
 
@@ -14,9 +15,11 @@ from contracts.target import IAC_ENGINE_KEY
 from design.catalog import DesignSchemaCatalog
 from design.layout import resource_mode
 from design.layout_schema import GROUPED
+from model.adapters.observed import validate_inline_policy_owners
 from model.core import ReferenceResolutionError
 from model.literal_values import value_shape
 from model.sources import project_root
+from services.iam import inline_policies
 from services.registry import REGISTRY
 from task_contract_core import task_reads
 from utils.aws_catalogs import catalog_outputs
@@ -71,6 +74,10 @@ class Comparison(Inputs):
     ) -> None:
         super().__init__(root, environment, directory, services, catalog=catalog)
         self.results, self.display_differences = [], {}
+
+    @cached_property
+    def _role_policy_attachments(self):
+        return {}
 
     def make_record(
         self,
@@ -164,6 +171,7 @@ class Comparison(Inputs):
     def _run(self) -> list[JsonObject]:
         self.local_comparison = True
         self._display_reference_cache = {}
+        self._role_policy_attachments.clear()
         self.symbols.clear()
         for service, message in self.reference_unavailable.items():
             self.record(
@@ -330,6 +338,30 @@ class Comparison(Inputs):
                     self.record("error", service, identity, "*", str(error))
         return self.results
 
+    def _attached_role_policies(self, name):
+        if name not in self._role_policy_attachments:
+            document, parameters, pseudo = self.stack_inputs[name]
+            attachments = {}
+            for logical, definition in document.get("Resources", {}).items():
+                if definition.get("Type") != inline_policies.POLICY_TYPE:
+                    continue
+                try:
+                    if not condition_active(document, parameters, pseudo, definition):
+                        continue
+                    targets = inline_policies.role_targets(
+                        document, parameters, pseudo, definition
+                    )
+                    self.load_reference_models()
+                    validate_inline_policy_owners(
+                        self.root, None, self.index(), name, logical, targets
+                    )
+                except (Blocked, ValueError) as error:
+                    raise ValueError(f"{name}/{logical}: {error}") from error
+                for target in targets:
+                    attachments.setdefault(target, []).append((logical, definition))
+            self._role_policy_attachments[name] = attachments
+        return self._role_policy_attachments[name]
+
     def compare_rows(
         self,
         service: str,
@@ -344,12 +376,28 @@ class Comparison(Inputs):
         properties: set[str] | None = None,
     ) -> RowResult:
         result = RowResult()
-        grouped = row_rules.grouped_rows(resource, self.rows[service][identity])
+        kind = resource[RESOURCE_TYPE_KEY]
+        grouped = row_rules.grouped_rows(resource, self.rows[service].get(identity, ()))
+        attachments = (
+            self._attached_role_policies(name).get(logical)
+            if self.local_comparison and kind == "IAM.Role"
+            else None
+        )
+        if attachments:
+            definition = inline_policies.role_with_policies(
+                *self.stack_inputs[name], definition, attachments
+            )
+        if (
+            self.local_comparison
+            and kind == "IAM.Role"
+            and "Policies" in definition.get("Properties", {})
+        ):
+            grouped.setdefault(kind, [])
         for rowkind, rows in grouped.items():
             batch = self.compare_group(
                 service,
                 identity,
-                resource[RESOURCE_TYPE_KEY],
+                kind,
                 rowkind,
                 rows,
                 name,
@@ -358,6 +406,7 @@ class Comparison(Inputs):
                 definition,
                 document,
                 properties=properties,
+                effective_role_policies=bool(attachments and rowkind == kind),
             )
             result.records.extend(batch.records)
             result.warnings.extend(batch.warnings)
@@ -381,6 +430,7 @@ class Comparison(Inputs):
         document: JsonObject,
         *,
         properties: set[str] | None = None,
+        effective_role_policies: bool = False,
     ) -> RowResult:
         result = RowResult()
         try:
@@ -510,6 +560,12 @@ class Comparison(Inputs):
             if settings.result.failure is not None:
                 result.failure = settings.result.failure
                 return result
+            if effective_role_policies and properties is None:
+                # An attached policy requires a named, document-bearing Model entry,
+                # even when the Role has no Policies rows at all.
+                settings.desired.setdefault("Policies", [])
+                settings.sources.setdefault("Policies", [None])
+                settings.exact.add("Policies")
             for key, value in settings.desired.items():
                 batch = self.compare_setting(
                     service,

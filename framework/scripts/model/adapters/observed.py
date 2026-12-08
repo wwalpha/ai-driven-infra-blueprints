@@ -27,6 +27,7 @@ from contracts.target import (
 from deploy.model_cache import RunModels
 from design.catalog import DesignSchemaCatalog
 from design.layout_schema import GROUPED
+from services.iam import inline_policies
 from services.reference_engine import REFERENCES
 from services.registry import REGISTRY
 from task_contract_core import matches as matches
@@ -297,6 +298,27 @@ def mapped_resource(direct, name, logical, cfn_type):
     return entry
 
 
+def _check_owner_scope(root, path, scope):
+    service = tuple(path.relative_to(root / "model").with_suffix("").parts)
+    if scope is not None and service not in scope:
+        raise ValueError(
+            f"task scope violation: stack resource outside Validation scope: {'/'.join(service)}"
+        )
+
+
+def validate_inline_policy_owners(root, scope, direct, name, logical, targets):
+    if (name, logical) in direct:
+        raise ValueError("inline policy must be modeled on its target IAM Roles")
+    for target in targets:
+        try:
+            path, _, _, _ = mapped_resource(
+                direct, name, target, inline_policies.ROLE_TYPE
+            )
+            _check_owner_scope(root, path, scope)
+        except ValueError as error:
+            raise ValueError(f"inline policy Role target {target}: {error}") from error
+
+
 def _recursive_static_export_handle_independent(document, parameters, pseudo, /, value):
     if isinstance(value, list):
         return all(
@@ -511,6 +533,15 @@ def _mappings(
                     document, parameters, pseudo, definition
                 ):
                     continue
+                if not deleting and definition["Type"] == inline_policies.POLICY_TYPE:
+                    targets = inline_policies.role_targets(
+                        document, parameters, pseudo, definition
+                    )
+                    validate_inline_policy_owners(
+                        root, scope, direct, name, logical, targets
+                    )
+                    # Policies are settings of their Role owners and have no observed Rows.
+                    continue
                 if not deleting and definition["Type"] in import_only:
                     continue
                 kind, rule = integrated.get(definition["Type"], (None, None))
@@ -545,11 +576,7 @@ def _mappings(
                 else:
                     entry = mapped_resource(direct, name, logical, definition["Type"])
                 path, identity, resource, _ = entry
-                service = tuple(path.relative_to(root / "model").with_suffix("").parts)
-                if scope is not None and service not in scope:
-                    raise ValueError(
-                        f"task scope violation: stack resource outside Validation scope: {'/'.join(service)}"
-                    )
+                _check_owner_scope(root, path, scope)
                 owner = (path, identity, kind or resource[RESOURCE_TYPE_KEY])
                 if owner in owners:
                     previous = owners[owner]
@@ -714,6 +741,17 @@ def resolve_resources(
             ):
                 continue
             wanted.add((unit["name"], logical))
+            if not deleting and definition.get("Type") == inline_policies.POLICY_TYPE:
+                try:
+                    targets = inline_policies.role_targets(
+                        document, parameters, pseudo, definition
+                    )
+                except Blocked:
+                    # The mapping pass reports the invalid attachment against its policy.
+                    continue
+                wanted.update((unit["name"], target) for target in targets)
+                required_types.add(inline_policies.ROLE_TYPE)
+                continue
             rules = [
                 rule
                 for kind, rule in GROUPED.items()
