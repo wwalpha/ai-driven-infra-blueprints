@@ -1,7 +1,7 @@
 """Static QuickSight comparison methods; container rules include their recursive contents."""
 
 from comparison.contracts import ResourceContract
-from comparison.methods import Rule, properties
+from comparison.methods import UNORDERED, Rule, properties
 from contracts.target import AWS_REGION_KEY
 from design.policy_tables import literal
 from model.importing.references import known
@@ -206,10 +206,6 @@ RULES = {
             Tags[]
             VpcConnectionProperties
         """,
-        ordered="""
-            Permissions
-            Permissions[].Actions
-        """,
         references="""
             Permissions[].Principal
         """,
@@ -276,6 +272,9 @@ RULES = {
 def group_account(inputs, service, identity, name, owner, key):
     return inputs.stack_inputs[name][2]["AWS::AccountId"]
 
+
+RULES["QuickSight.DataSource"]["Permissions"] = UNORDERED
+RULES["QuickSight.DataSource"]["Permissions[].Actions"] = UNORDERED
 
 RULES["QuickSight.Group"] = properties(
     scalars="AwsAccountId Namespace GroupName Description",

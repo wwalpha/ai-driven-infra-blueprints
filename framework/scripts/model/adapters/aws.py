@@ -225,6 +225,17 @@ def canonical(value, path=""):
         items = [canonical(item, path + "[]") for item in value]
         if path == ".S3.Bucket.NotificationConfiguration.LambdaConfigurations":
             return sorted(items, key=stable)
+        if path == ".QuickSight.DataSource.Permissions":
+            # Keep each grant intact and use the full object to break Principal ties.
+            return sorted(
+                items,
+                key=lambda item: (
+                    stable(
+                        item.get("Principal", MISSING) if isinstance(item, dict) else item
+                    ),
+                    stable(item),
+                ),
+            )
         name = path.rsplit(".", 1)[-1]
         if (
             name in MAP_ARRAYS
