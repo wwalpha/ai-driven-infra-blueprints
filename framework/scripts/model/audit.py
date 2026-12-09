@@ -1049,11 +1049,7 @@ def _build(root, environment, selector, service, standalone):
                 prop
                 and prop.source == "model"
                 and prop.constraint
-                and (
-                    prop.field.classification == "sdk_unavailable"
-                    or prop.field.classification == "local_metadata"
-                    and "provider read cannot confirm" in prop.constraint.lower()
-                )
+                and prop.field.classification in {"sdk_unavailable", "local_metadata"}
                 and not prop.field.getter
                 and under(
                     property_path, catalog.schema(kind).get("writeOnlyProperties", [])

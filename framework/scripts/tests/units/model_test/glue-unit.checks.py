@@ -2,6 +2,7 @@
 
 import json
 import sys
+from datetime import datetime, timezone
 from functools import partial as _bind_framework_callback
 from pathlib import Path
 from unittest.mock import patch
@@ -243,8 +244,10 @@ def test_glue_nested_sub_secret_reference(tmp_path, outcome, expected):
     assert any(api == ("glue", "get-connection") for api, _, _ in cli.calls)
 
 
-@pytest.mark.parametrize("identifier_mismatch", [False, True])
-def test_glue_trigger_cloudcontrol_audit(tmp_path, identifier_mismatch):
+@pytest.mark.parametrize(
+    "identifier_mismatch, start_on_creation", [(True, None), (False, False), (False, True)]
+)
+def test_glue_trigger_cloudcontrol_audit(tmp_path, identifier_mismatch, start_on_creation):
     inputs, _ = load_fixture("audit/base")
     properties = {
         "Name": "fixture-trigger",
@@ -253,9 +256,12 @@ def test_glue_trigger_cloudcontrol_audit(tmp_path, identifier_mismatch):
         "Actions": [{"JobName": "fixture-job"}],
         "Schedule": "cron(0 0 * * ? *)",
     }
+    model_properties = dict(properties)
+    if start_on_creation is not None:
+        model_properties["StartOnCreation"] = start_on_creation
     inputs.update(
         service="glue",
-        model=ReferenceFixture.model("Glue.Trigger", "Glue_Trigger_001", properties),
+        model=ReferenceFixture.model("Glue.Trigger", "Glue_Trigger_001", model_properties),
     )
     source = prepare(tmp_path, inputs)
     cli = CLI(
@@ -276,17 +282,33 @@ def test_glue_trigger_cloudcontrol_audit(tmp_path, identifier_mismatch):
         embedded["mappings"]["glue"]["getters"]["provider-glue-trigger"]["identifier"] = [
             "/properties/Description"
         ]
-    _, _, records = namespace["audit"](embedded, None, cli)
+    profile, account, records = namespace["audit"](embedded, None, cli)
     cloud_calls = [(api, args) for api, args, _ in cli.calls if api[0] != "sts"]
     if identifier_mismatch:
         assert len(records) == len(properties)
         assert all(r["status"] == "design_unresolved" for r in records), records
         assert not cloud_calls
         return
-    assert {r["propertiesKey"]: r["status"] for r in records} == {
+    expected_status = {
         "Glue.Trigger." + prop: "difference" if prop == "Description" else "match"
         for prop in properties
-    }, records
+    }
+    key = "Glue.Trigger.StartOnCreation"
+    expected_status[key] = "excluded"
+    by_property = {r["propertiesKey"]: r for r in records}
+    statuses = {prop: r["status"] for prop, r in by_property.items()}
+    assert statuses == expected_status
+    assert by_property[key]["designValue"] is start_on_creation
+    assert by_property[key]["awsValue"] is None
+    report, exit_code = namespace["report"](
+        embedded, profile, account, records, datetime.now(timezone.utc)
+    )
+    assert exit_code == 1
+    assert (
+        "[INFO] Glue.Trigger | fixture-trigger | StartOnCreation\n"
+        f"  Design: {json.dumps(start_on_creation)}\n"
+        "  Verification: NOT_VERIFIABLE\n"
+    ) in report
     assert cloud_calls and all(
         api == ("cloudcontrol", "get-resource")
         and args == {"TypeName": "AWS::Glue::Trigger", "Identifier": properties["Name"]}
