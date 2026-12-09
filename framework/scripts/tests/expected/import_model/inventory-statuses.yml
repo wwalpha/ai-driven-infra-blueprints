@@ -47,6 +47,9 @@ records:
       status: captured
       value: fixture
       valueShape: leaf
+    DataZone.Domain.RootDomainUnitId:
+      reason: AWS optional value not retrieved
+      status: missing
     DataZone.Domain.SingleSignOn.Type:
       source: aws
       status: captured

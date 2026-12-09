@@ -1201,7 +1201,7 @@ def publish_acquisition(
             context = SourceWriteContext._authorized(
                 root,
                 inputs,
-                SimpleNamespace(action="import"),
+                task_contract.ModelOperation(action="import", scope=identity),
                 current,
                 frozenset(output),
                 import_owner=owner,

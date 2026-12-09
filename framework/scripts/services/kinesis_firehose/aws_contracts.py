@@ -46,11 +46,36 @@ class FirehoseCalls(DirectCalls):
         ):
             raise ValueError("Firehose name or continuation differs")
         result = deepcopy(self.payload)
-        if self.mode == "legacy":
+        if self.mode in {"legacy", "extended-with-legacy", "http-backup"}:
             dest = result["Destinations"][0]
             body = dest.pop("ExtendedS3DestinationDescription")
-            body.pop("ErrorOutputPrefix")
-            dest["S3DestinationDescription"] = body
+            legacy = dict(body)
+            legacy.pop("ErrorOutputPrefix")
+            if self.mode == "http-backup":
+                dest["HttpEndpointDestinationDescription"] = {
+                    "S3BackupMode": "FailedDataOnly",
+                    "S3DestinationDescription": legacy,
+                }
+            else:
+                dest["S3DestinationDescription"] = legacy
+                if self.mode == "extended-with-legacy":
+                    dest["ExtendedS3DestinationDescription"] = body
+        elif self.mode in {
+            "missing-bucket",
+            "missing-role",
+            "invalid-s3",
+            "invalid-logging",
+        }:
+            destination = result["Destinations"][0]
+            body = destination["ExtendedS3DestinationDescription"]
+            if self.mode == "invalid-s3":
+                destination["ExtendedS3DestinationDescription"] = []
+            elif self.mode == "invalid-logging":
+                body["CloudWatchLoggingOptions"] = []
+            else:
+                body.pop("BucketARN" if self.mode == "missing-bucket" else "RoleARN")
+            # Deliberately pass malformed AWS data through to exercise the adapter.
+            return {"DeliveryStreamDescription": result}
         elif self.mode == "multiple":
             result["Destinations"] *= 2
         elif self.mode in {"empty", "missing-continuation"}:
@@ -65,17 +90,60 @@ class FirehoseCalls(DirectCalls):
         return self.response(api, operation, {"DeliveryStreamDescription": result})
 
 
+def check_destination_captures(ctx, fake, record, properties):
+    failures = {
+        "http-backup": "UnsupportedDestinationType",
+        "missing-bucket": "InvalidDestinationResponse",
+        "missing-role": "InvalidDestinationResponse",
+        "invalid-s3": "InvalidDestinationResponse",
+        "invalid-logging": "InvalidDestinationResponse",
+    }
+    for mode in ("legacy", "extended-with-legacy", *failures):
+        fake.mode = mode
+        clear_fetch(ctx)
+        captured = cli.normalize_records(ctx, "data-firehose", [record])[0]["properties"]
+        if mode in failures:
+            expected = {
+                "status": "unavailable",
+                "reason": failures[mode],
+                "errorCode": failures[mode],
+            }
+            if not all(captured[prop] == expected for prop in properties):
+                raise ValueError("Firehose unavailable acquisition differs: " + mode)
+            continue
+        prefix = "KinesisFirehose.DeliveryStream.S3DestinationConfiguration."
+        for field, value in (
+            ("Prefix", ""),
+            ("CloudWatchLoggingOptions.Enabled", False),
+        ):
+            result = captured[prefix + field]
+            actual = result.get("value")
+            if (
+                result["status"] != "captured"
+                or not isinstance(actual, type(value))
+                or actual != value
+            ):
+                raise ValueError("Firehose false or empty value was lost: " + field)
+        error_prefix = captured[prefix + "ErrorOutputPrefix"]
+        if mode == "legacy" and error_prefix["status"] != "missing":
+            raise ValueError("An omitted S3 property must be missing")
+        if mode == "extended-with-legacy" and (
+            error_prefix["status"] != "captured" or error_prefix["value"] != "errors/"
+        ):
+            raise ValueError("Extended S3 must take precedence over its legacy view")
+
+
 def firehose_fixture(root: Path, mapping: Any, properties: list[str]) -> dict[str, Any]:
     dest = {
         "RoleARN": "arn:aws:iam::123456789012:role/fixture",
         "BucketARN": "arn:aws:s3:::fixture-bucket",
-        "Prefix": "incoming/",
+        "Prefix": "",
         "ErrorOutputPrefix": "errors/",
         "BufferingHints": {"IntervalInSeconds": 300, "SizeInMBs": 5},
         "CompressionFormat": "GZIP",
         "EncryptionConfiguration": {"NoEncryptionConfig": "NoEncryption"},
         "CloudWatchLoggingOptions": {
-            "Enabled": True,
+            "Enabled": False,
             "LogGroupName": "fixture",
             "LogStreamName": "delivery",
         },
@@ -143,7 +211,7 @@ def firehose_fixture(root: Path, mapping: Any, properties: list[str]) -> dict[st
             result = resource.module.fetch(ctx, resource, getter)
             if (
                 result.get("BucketARN") != dest["BucketARN"]
-                or result.get("Prefix") != "incoming/"
+                or result.get("Prefix") != ""
             ):
                 raise ValueError("Firehose destination variant differs")
         for mode in ("multiple", "empty", "missing-continuation", "repeat"):
@@ -154,6 +222,7 @@ def firehose_fixture(root: Path, mapping: Any, properties: list[str]) -> dict[st
                 pass
             else:
                 raise ValueError("Invalid destination selection was accepted: " + mode)
+        check_destination_captures(ctx, fake, record, properties)
         fake.mode = "normal"
         for item in items.values():
             if item["status"] == "verified":
@@ -166,6 +235,11 @@ def firehose_fixture(root: Path, mapping: Any, properties: list[str]) -> dict[st
                         "empty",
                         "missing-continuation",
                         "repeated-continuation",
+                        "omitted-optional-value",
+                        "false-and-empty-values",
+                        "extended-with-legacy",
+                        "http-with-s3-backup",
+                        "invalid-s3-response",
                     ]
                 )
     failure_branches(

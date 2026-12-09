@@ -74,6 +74,7 @@ class DataZoneCalls(FakeCalls):
                 operation,
                 {
                     "id": "dzd_domain",
+                    "rootDomainUnitId": "rootunit",
                     "domainExecutionRole": "arn:aws:iam::123456789012:role/fixture",
                     "status": "AVAILABLE",
                     "domainVersion": "V2",
@@ -152,6 +153,7 @@ def datazone_domain_fixture(
         {
             "Id": ("id", "typed", "dzd_domain"),
             "DomainVersion": ("domainVersion", "typed", "V2"),
+            "RootDomainUnitId": ("rootDomainUnitId", "typed", "rootunit"),
         },
         ["normal", "missing-selector", "access-denied"],
     )

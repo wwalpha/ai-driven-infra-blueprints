@@ -497,6 +497,11 @@ def test_model_invalid_fixture_is_validation_error(monkeypatch):
     ("service", "kind", "counts"),
     [
         ("cloudtrail", "CloudTrail.Trail", {"base": 8, "status": 1, "selectors": 4}),
+        (
+            "data-firehose",
+            "KinesisFirehose.DeliveryStream",
+            {"base": 3, "destination": 10},
+        ),
         ("glue", "Glue.Job", {"base": 18}),
         ("glue", "Glue.SecurityConfiguration", {"base": 5}),
     ],

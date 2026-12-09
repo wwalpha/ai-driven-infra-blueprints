@@ -251,8 +251,17 @@ def sdk_response(model, service, operation, egress=False):
     for name in ("IsTruncated", "HasMoreResults", "HasMoreDestinations"):
         if name in response:
             response[name] = False
-    if operation == "describe_delivery_stream":
-        response["DeliveryStreamDescription"]["HasMoreDestinations"] = False
+    if (service, operation) == ("firehose", "describe_delivery_stream"):
+        description = response["DeliveryStreamDescription"]
+        description["HasMoreDestinations"] = False
+        destination = description["Destinations"][0]
+        primary = {"DestinationId": destination["DestinationId"]}
+        for key in ("ExtendedS3DestinationDescription", "S3DestinationDescription"):
+            primary[key] = destination[key] | {
+                "BucketARN": "arn:aws:s3:::fixture-bucket",
+                "RoleARN": "arn:aws:iam::" + ACCOUNT + ":role/fixture",
+            }
+        description["Destinations"] = [primary]
     for path, value in PATCHES.get((service, operation), {}).items():
         set_path(response, path, copy.deepcopy(value))
     if (service, operation) == ("codebuild", "batch_get_projects"):
