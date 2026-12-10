@@ -216,7 +216,7 @@ Do not automatically interpret existing StackName deletions/renames in stack des
 
 For naming rules, additionally read only service files corresponding to target resource type catalog namespaces from the common entry's Service rule lookup. Even for multiple services, read only target namespaces, not the whole naming rule directory at once. Match Catalog resource types/Naming target and patterns in selected service files.
 
-Update design inputs are only authoritative model properties. Do not read generated Markdown bodies or generated JSON artifacts as input at start, IaC generation, or reference resolution. `cloudformation-stacks.md` is also a display generated artifact; the Agent must not retrieve/compare the same stack scope information twice. Use `desired.row.*.document` for JSON bodies. Full 03/04 prompt reads are unnecessary; follow this prompt for Update procedures and existing rules above for common contracts. Retain Markdown/JSON generation/saving and consistency validation by controllers/local loops.
+Update design inputs are only authoritative model properties. Do not read generated Markdown bodies or generated JSON artifacts as input at start, IaC generation, or reference resolution. `cloudformation-stacks.md` is also a generated artifact. Use `desired.row.*.document` for JSON bodies. Full 03/04 prompt reads are unnecessary; follow this prompt for Update procedures and existing rules above for common contracts. Generation and observation synchronization validate and save Markdown/JSON before the final local loop.
 
 For limited resources, use existing partial reading for both single files and split entry indexes. Selectors require exact resource number or logicalId matches; stop if unmatched/ambiguous.
 
@@ -339,7 +339,7 @@ Do not treat deploy completion status, resource existence, or observed value col
 
 1. Compare against human design diffs at task start and confirm Codex has not changed intended design other than generated current values.
 2. Confirm selected IaC syntax/static validation results. Do not rerun if target IaC, parameters, and dependency inputs remain unchanged after success. Retain mandatory deploy-phase validation and AWS safety checks.
-3. Run `python3 framework/scripts/blueprint-loop.py --mode task --task-file tasks/<task-name>.md` once. Retain Validation scope, task-specific checks, Acceptance checks, diff checks, and properties/generated Markdown/JSON equality via read-only `sync-model.py`; mismatches are FAIL. Use existing validation cache/service parallelism; do not omit/weaken validation due to reduced Agent initial reading. Retain existing `loop-engineering.md` framework regression execution conditions; do not add all framework regression to ordinary Update.
+3. After successful View generation and saving, run `python3 framework/scripts/blueprint-loop.py --mode task --task-file tasks/<task-name>.md` once. Keep Validation scope, Model and Reference checks, applicable IaC checks, Task Contract, Acceptance and diff checks. The loop does not regenerate or compare the View bytes. Follow the existing Framework regression conditions in [Validation policy](../../rules/loop-engineering.md#validation-policy).
 
 Do not add overall validation after successful scoped validation. Rerun generation/validation only for input changes, new failures, or unresolved concerns; track the same execution on tool wait timeout.
 

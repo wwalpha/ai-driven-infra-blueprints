@@ -2449,6 +2449,7 @@ def check_implement_complete_on_pass(tmp_path, outcome):
     fake.run.assert_called_once_with()
     assert factory.call_args.kwargs["fresh"] is True
     assert factory.call_args.kwargs["iac_paths"] is None
+    assert factory.call_args.kwargs["model_validation"] == "change"
     assert tasks.status(contract.read_text(encoding="utf-8")) == (
         "completed" if outcome == "pass" else "running"
     )

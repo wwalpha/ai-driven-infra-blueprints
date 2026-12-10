@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import model.projection as projection
+import model.render as render
 import pytest
 import sync_runtime
 from design.policy_tables import rendered_design
@@ -160,7 +161,7 @@ def _interrupt_required(validator):
 
 
 @pytest.mark.parametrize(
-    "fault", [None, "target", "attribute", "type", "stale", "iac", "interrupt"]
+    "fault", [None, "target", "attribute", "type", "unexecuted", "iac", "interrupt"]
 )
 def test_pending_model_only_validation_and_final_acceptance(models, fault):
     _, _, consumer, role, document = models
@@ -187,10 +188,6 @@ def test_pending_model_only_validation_and_final_acceptance(models, fault):
                 "desired.row.070-005.comment": "合成",
             }
         )
-    elif fault == "stale":
-        view.write_text(
-            outputs[view].replace("kms:Encrypt", "kms:Decrypt"), encoding="utf-8"
-        )
     save(consumer, role)
     after = sources.raw_model(consumer.path)
     scope = {("qa", "team", "iam")}
@@ -203,14 +200,29 @@ def test_pending_model_only_validation_and_final_acceptance(models, fault):
     validator.task_type = "design"
     validator.change_plan = plan
     validator.acceptance_checks = [
-        ("R1", "check", "framework.generated-service-model"),
+        ("R1", "exists", view.relative_to(root).as_posix()),
         ("R1", "check", "framework.policy-tables"),
     ]
-    with patch.object(
-        design, "check_policy_view_integrity", wraps=design.check_policy_view_integrity
-    ) as policy:
+    if fault == "unexecuted":
+        validator.acceptance_checks.append(
+            ("R1", "check", "framework.generated-service-model")
+        )
+    with (
+        patch.object(
+            design,
+            "check_policy_documents",
+            wraps=design.check_policy_documents,
+        ) as policy,
+        patch.object(
+            sync_runtime, "compare_generation", wraps=sync_runtime.compare_generation
+        ) as compare,
+        patch.object(
+            render, "generate_markdown", wraps=render.generate_markdown
+        ) as markdown,
+        patch.object(render, "generate_files", wraps=render.generate_files) as files,
+    ):
         validator.findings.evaluate(
-            "validation.changed-model", scope, validator.check_changed_designs
+            "validation.changed-model", scope, validator.check_changed_inputs
         )
         if fault == "interrupt":
             validator.findings.evaluate(
@@ -243,23 +255,33 @@ def test_pending_model_only_validation_and_final_acceptance(models, fault):
                 ),
             )
         validator.check_acceptance_checks()
+    compare.assert_not_called()
+    markdown.assert_not_called()
+    files.assert_not_called()
     assert validator.report() == int(fault is not None)
     assert validator.findings.status == ("PASS" if fault is None else "FAIL")
     if fault is None:
         assert policy.call_count > 0
         assert validator.acceptance_results == [
-            "R1:check:framework.generated-service-model",
+            "R1:exists:docs/designs/qa/team/iam.md",
             "R1:check:framework.policy-tables",
         ]
-        result = validator.findings.get_result(
+        assert validator.findings.get_result(
             "framework.generated-service-model", scope
-        )
-        assert result.status == "PASS" and result.metadata["complete"]
+        ) is None
         assert any(
             w.get("category") == "REFERENCE_PENDING_DEPLOY" for w in validator.warnings
         )
     else:
         assert all(f["reason"].strip() for f in validator.findings.failures())
+    if fault == "unexecuted":
+        result = validator.findings.get_result(
+            "framework.generated-service-model", scope
+        )
+        assert result.status == "FAIL" and not result.started
+        assert (
+            "R1:check:framework.generated-service-model" not in validator.acceptance_results
+        )
 
 
 @pytest.mark.parametrize("preregistered", [False, True])

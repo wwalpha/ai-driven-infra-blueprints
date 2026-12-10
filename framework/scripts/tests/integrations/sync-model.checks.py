@@ -1180,15 +1180,22 @@ def check_view_only_migration(generated_policy, suffix):
         "## Validation scope\n- `dev/123456789012/iam`\n"
         "## Required changes\n- [R1] Refresh saved View\n"
         f"## Acceptance checks\n- [R1] `{'absent' if suffix == '.json' else 'exists'}:{relative}`\n"
+        "- [R1] `check:framework.generated-service-model`\n"
         f"## Modified files\n{listed}\n## Allowed paths\n{listed}\n",
     )
     scope = {("dev", "123456789012", "iam")}
-    with tasks.selected_task(root, name):
+    with (
+        tasks.selected_task(root, name),
+        patch.object(
+            sync_runtime, "compare_generation", wraps=sync_runtime.compare_generation
+        ) as compare,
+    ):
         validator = validation_runner.Validator(root, scope, model_validation="change")
         assert validator.run() == 1
         assert any(
             f"is stale or missing: {relative}" in error for error in validator.errors
         )
+        assert compare.call_count == 1
         assert output.read_bytes() == stale
 
         validator = validation_runner.Validator(
@@ -1196,10 +1203,15 @@ def check_view_only_migration(generated_policy, suffix):
         )
         assert validator.run() == 0, validator.errors
         assert (output.read_bytes() if output.exists() else None) == expected
+        assert compare.call_count == 1
 
         validator = validation_runner.Validator(root, scope, model_validation="change")
         assert validator.run() == 0, validator.errors
         assert not validator.change_plan.views
+        assert compare.call_count == 2
+        assert (
+            "R1:check:framework.generated-service-model" in validator.acceptance_results
+        )
     assert {path: path.read_bytes() for path in source_bytes} == source_bytes
 
 

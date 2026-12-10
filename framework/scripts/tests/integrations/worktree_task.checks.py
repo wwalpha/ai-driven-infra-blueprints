@@ -898,6 +898,10 @@ def check_registered_normal_model_guard():
                 "- Workflow: `update`\n- AWS API execution: `forbidden`\n- deploy/apply: `forbidden`\n- Task status:",
             )
             .replace("- `framework`", "- `dev/123456789012/iam`")
+            .replace(
+                "## Acceptance checks\n",
+                "## Acceptance checks\n- [R1] `check:framework.policy-tables`\n",
+            )
         )
         contract_path.write_text(text)
         directory = wt.python_env.shared_directory(root)
@@ -929,6 +933,10 @@ def profile(frame, event, arg):
     name, file = frame.f_code.co_name, Path(frame.f_code.co_filename).name
     if file in ('references.py', 'sources.py') and name in ('usages', '_read_model', 'raw_model'):
         assert sys.modules['utils.input_cache'].memo_table() is not None
+        counts[name] = counts.get(name, 0) + 1
+    if (file == 'sync_runtime.py' and name in ('compare_generation', 'prepare_generation')
+            or file == 'change.py' and name == 'validate_plan'
+            or file == 'render.py' and name in ('generate_markdown', 'generate_files')):
         counts[name] = counts.get(name, 0) + 1
 sys.setprofile(profile)
 atexit.register(lambda: Path(os.environ['GUARD_PROBE']).write_text(json.dumps(counts)))
@@ -996,7 +1004,11 @@ atexit.register(lambda: Path(os.environ['GUARD_PROBE']).write_text(json.dumps(co
         assert result.returncode == 0, response
         assert response["cleaned"] and response["merged"]
         counts = json.loads(probe.read_text())
-        assert counts["usages"] >= 1 and counts["raw_model"] >= 1, counts
+        assert counts["validate_plan"] >= 1 and counts["raw_model"] >= 1, counts
+        assert counts.get("compare_generation", 0) == 0, counts
+        assert counts.get("prepare_generation", 0) == 0, counts
+        assert counts.get("generate_markdown", 0) == 0, counts
+        assert counts.get("generate_files", 0) == 0, counts
         assert not target.exists()
         assert wt.python_env.shared_ready(directory)
         assert "実行権限の説明を更新" in (root / relative).read_text(encoding="utf-8")

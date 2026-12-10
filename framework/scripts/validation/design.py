@@ -959,15 +959,20 @@ def _callback_check_policy_tables_validate(path, findings, definitions_root, /):
             findings.add_diagnostic(diagnostic)
 
 
-def check_policy_tables(paths, findings, *, definitions_root=None):
+def check_policy_documents(paths, findings, *, definitions_root=None):
     for path in paths:
+        scope = service_scope(findings.canonical_root, path)
         findings.evaluate(
             "design.policy-quality",
-            None,
+            {scope} if scope is not None else None,
             _bind_framework_callback(
                 _callback_check_policy_tables_validate, path, findings, definitions_root
             ),
         )
+
+
+def check_policy_tables(paths, findings, *, definitions_root=None):
+    check_policy_documents(paths, findings, definitions_root=definitions_root)
     check_policy_view_integrity(paths, findings, definitions_root=definitions_root)
 
 

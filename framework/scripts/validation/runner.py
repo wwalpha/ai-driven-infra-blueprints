@@ -538,9 +538,22 @@ class Validator:
                 self.findings.evaluate(
                     "validation.changed-model",
                     self.scope,
-                    self.check_changed_designs,
+                    self.check_changed_inputs,
                     isolate=True,
                 )
+            if (
+                self.task_type == "migration"
+                and not self.errors
+                and not self.change_plan.changes
+            ):
+                views = self.migration_view_scope()
+                if views and not self.errors:
+                    self.findings.evaluate(
+                        "validation.migration-views",
+                        self.scope,
+                        lambda: self.check_migration_views(views),
+                        isolate=True,
+                    )
         elif self.infrastructure_phase == "deploy":
             selected = self.scope
             if selected is None:
@@ -648,7 +661,7 @@ class Validator:
                 isolate=True,
             )
         views = (
-            self.change_view_scope()
+            self.change_plan.views | self.migration_view_scope()
             if self.model_validation == "change"
             else self.scope
         )
@@ -757,7 +770,7 @@ class Validator:
             if not publication_errors:
                 with input_context(fresh=True, read_only=True), recording_inputs(None):
                     for _, kind, value in self.acceptance_checks:
-                        if kind == "check":
+                        if kind == "check" and registered[value] is not None:
                             self.findings.evaluate(
                                 value,
                                 self.scope,
@@ -1205,11 +1218,7 @@ class Validator:
         for warning in findings.warnings:
             self.findings.warn(warning)
 
-    def check_changed_designs(self):
-        self.check_changed_inputs()
-        views = self.change_view_scope()
-        if self.errors or self.infrastructure_phase == "deploy" or not views:
-            return
+    def check_migration_views(self, views):
         generator = Validator(
             self.root,
             views,
@@ -1227,11 +1236,9 @@ class Validator:
             self.scope,
             [("framework.generated-service-model", generator.scope)],
         )
-        self.generated_models_checked = True
-
-    def change_view_scope(self):
+    def migration_view_scope(self):
         if self.task_type != "migration":
-            return set(self.change_plan.views)
+            return set()
         # Declared migration outputs can be stale even with no Model changes.
         views = set()
         for name in _imports_task_contract.paths_in(
@@ -1251,7 +1258,7 @@ class Validator:
                     False,
                     f"migration View is outside Validation scope: {'/'.join(entry)}",
                 )
-        return self.change_plan.views | views
+        return views
 
     def check_framework_cloudformation_schema_catalog(self) -> None:
         return framework_contracts.check_framework_cloudformation_schema_catalog(
@@ -1316,9 +1323,17 @@ class Validator:
         checks = {
             "framework.task-type-dispatch": self.check_framework_task_type_dispatch,
             "framework.focused-check-runner": self.check_framework_focused_check_runner,
-            "framework.generated-service-model": self._check_generated_service_models,
+            # Change Validation can consume a result from generation or migration.
+            "framework.generated-service-model": (
+                self._check_generated_service_models
+                if self.model_validation == "full"
+                else None
+            ),
             "framework.resource-layout": self.check_resource_layout,
-            "framework.policy-tables": self._check_policy_tables,
+            "framework.policy-tables": _bind_framework_callback(
+                self._check_policy_tables,
+                compare_view=self.write or self.model_validation == "full",
+            ),
             "framework.api-design-catalog": self.check_api_design_catalog,
             "framework.cloudformation-schema-catalog": self.check_framework_cloudformation_schema_catalog,
             "framework.schema-backed-design-validation": self.check_framework_schema_backed_design_validation,
@@ -1415,14 +1430,16 @@ class Validator:
             self._check_policy_tables,
         )
 
-    def _check_policy_tables(self):
+    def _check_policy_tables(self, *, compare_view=True):
         if not self.check_display:
             raise ValueError("policy tables are outside the validation scope")
-        return (
-            design.check_policy_view_integrity
-            if self.model_validation == "change"
-            else design.check_policy_tables
-        )(
+        if not compare_view:
+            check = design.check_policy_documents
+        elif self.model_validation == "change":
+            check = design.check_policy_view_integrity
+        else:
+            check = design.check_policy_tables
+        return check(
             self.design_files(),
             self.findings,
             definitions_root=self.definitions_root,

@@ -452,15 +452,15 @@ class TaskValidation:
                     f"forbidden path exists: {requirement_id}: {value}",
                 )
             else:
-                handler = registered.get(value)
                 self.check(
-                    handler is not None,
+                    value in registered,
                     f"unknown registered Acceptance check: {requirement_id}: {value}",
                 )
-                if handler:
+                if value in registered:
+                    handler = registered[value]
                     result = (
                         self.findings.result(value, scope)
-                        if results_only
+                        if results_only or handler is None
                         else self.findings.evaluate(value, scope, handler)
                     )
                     accepted = result.status == VALIDATION_PASS

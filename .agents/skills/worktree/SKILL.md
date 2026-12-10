@@ -122,8 +122,10 @@ If contract registration is rejected, report the error and retain the Task Workt
 For a normal Model-only /update task (including standalone `import-retarget`) or a
 Framework-only governance/catalog-maintenance/migration task with explicit
 `framework` Validation scope, finalize is the final validation composition:
-keep the Task running after its changes and required related checks, and invoke finalize directly. It prepares
-the private commit, validates the candidate once in registered Python, completes from
+keep the Task running after its changes and required related checks, and invoke finalize directly.
+Model-only Tasks finish required View generation and publication before finalize.
+Finalize prepares the private commit, checks Model changes and Task Acceptance on the
+candidate once in registered Python without regenerating Views, completes from
 that result and integrates that exact HEAD. Local FF integration uses the latest-base candidate;
 PR publication uses its original validation baseline without synchronizing the base. Completed Model-only/Framework tasks
 also undergo that final-candidate check. The ordinary launcher cleans up after the child exits.
@@ -138,7 +140,15 @@ never finalize separately: one parent Worktree contains all resource saves, foll
 one generation phase and one final-candidate validation/merge/cleanup on success. The commands
 below describe other workflows and independent completion, not Model-only sequencing.
 
-For infrastructure/implement, use the child workflow’s `--complete-on-pass` final loop; on PASS proceed directly to `finalize` without a separate `--complete`.
+For infrastructure/implement, run the read-only final loop once from the managed
+Worktree as described in [Run Python in the Worktree](#run-python-in-the-worktree),
+with the Task selected:
+
+```console
+python3 framework/scripts/worktree-cli.py run -B framework/scripts/blueprint-loop.py --mode task --complete-on-pass --task-file tasks/<task-id>.md
+```
+
+On PASS proceed directly to `finalize` without a separate `--complete`.
 
 For an explicit `/worktree` and `/issues` combination, follow the
 [Issues save and validation rules](../../../framework/rules/issues-investigation.md#scope-and-responsibilities)

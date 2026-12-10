@@ -119,7 +119,11 @@ Issue Scan uses independent Full validation of every current Resource, Property 
 in scope without Task/Git differences or prior PASS results. Both retain naming, schema,
 required-property, policy and reference checks.
 
-Task/local loops and Task completion use Change Validation. Read-only explicit `full`
+Task/local loops and Task completion use Change Validation. After separately run
+generation succeeds, the final read-only Validation checks the Task Contract,
+Allowed paths and Modified files, changed Models and Resource/Reference contracts,
+Acceptance, and applicable IaC rules. It does not regenerate or byte-compare Views.
+Read-only explicit `full`
 loops retain scoped Full Model checks and all UT regression. An independent validator
 can select `--model-validation full`; `--all` retains its explicit repository scope.
 Full Model validation with `--write` is rejected. Final candidates always use Change
@@ -149,8 +153,9 @@ For standalone ordinary Model edits use one command:
 python -X utf8 framework/scripts/blueprint-loop.py --mode task --write --task-file tasks/<task-name>.md
 ```
 
-For ordinary managed Model-only /update, use `sync-model.py --write` for the required
-Change Impact and Task-scope Views, review the diff and run related checks, then invoke
+For ordinary managed Model-only /update, use `sync-model.py --write` to validate Model
+and Reference inputs, generate and validate the required Change Impact and Task-scope
+Views, and publish them. Confirm successful publication, review the diff and run related checks, then invoke
 worktree `finalize` on the running Task. Finalize runs the final candidate Change
 Validation and completes the Task; do not run the write loop or a separate final
 validation/`--complete` first. Use `--scope <environment/target/service>` (repeatable),
@@ -185,7 +190,7 @@ entrypoint. IMPORT's dedicated flow, AWS post-operation verification and indepen
 invoked validation remain separate purposes. Follow
 [Selection and publication](task-contract.md#selection-and-publication) for concurrent editing.
 
-Ordinary local loops use `blueprint-loop.py --mode task` to run common checks over the actual repository, Change Validation for changed inputs and required Views within Validation scope, task type checks, task Acceptance checks, and both unstaged/staged `git diff --check`. Changes require an active task and valid Task type. Blocking failure at any layer is FAIL. Existing checks retain their scan scope and record discovered failures as ordinary errors. `--all`, scope `all`, and `--repository-wide-iac` retain their existing scan-scope behavior.
+Ordinary local loops use `blueprint-loop.py --mode task` to run common checks over the actual repository, Change Validation for changed inputs within Validation scope, task type checks, task Acceptance checks, and both unstaged/staged `git diff --check`. Changes require an active task and valid Task type. Blocking failure at any layer is FAIL. Existing checks retain their scan scope and record discovered failures as ordinary errors. `--all`, scope `all`, and `--repository-wide-iac` retain their existing scan-scope behavior.
 
 Validate contract Requirement IDs/Acceptance checks on every run according to [Acceptance contract](task-contract.md#acceptance-contract). Before successful final validation under [Validation policy](loop-engineering.md#validation-policy) and `--complete`, finish all requested work under [Task transition](task-contract.md#task-transition) (including its required common and conditional reads).
 
@@ -228,19 +233,19 @@ When running a local loop, retain the following checks in its applicable scope. 
 - CREATE `EC2.VPC`, `EC2.Subnet`, `EC2.RouteTable`, and `EC2.FlowLog` have 1 `.Name` row with a non-empty value matching the resource heading identifier
 - CREATE `EC2.VPCEndpoint` / `EC2.Instance` have case-sensitive `Tags[].Key=Name` followed immediately by the corresponding confirmed non-empty `Tags[].Value`, matching overview/heading/ordinary reference link display names. Design validation/generation use the common helper to determine requirements and reject display label substitution
 - Single standalone resources of a type without a name property generate type-only detail headings and saved anchors when no selected Name tag or existing label exists. Distinguish overview headings from detail headings; retain hidden logical IDs and desired/observed separation. Do not save derived type names in labels; reject type-name display for multiple resources of the same type, omitted name properties, or missing mandatory CREATE Name tags
-- resourceMode is only CREATE/IMPORT; validate unspecified mode as CREATE. Exempt only IMPORT from framework naming coverage, lower-kebab, and mandatory Name policy; do not fill missing Name tags. Obtain classification and resource numbers from Model logicalId indexes, without duplicate Markdown comments; retain schema, catalog, reference, row structure, and generated display equality validation
+- resourceMode is only CREATE/IMPORT; validate unspecified mode as CREATE. Exempt only IMPORT from framework naming coverage, lower-kebab, and mandatory Name policy; do not fill missing Name tags. Obtain classification and resource numbers from Model logicalId indexes, without duplicate Markdown comments; retain schema, catalog, reference, and row structure validation. Check display equality in the explicit synchronization and Full paths
 - Read-only reference analysis and intermediate leaves report warnings and retain unavailable Views with their generation state; applicable reference-dependent checks that cannot finish are reasoned FAILs. The common final candidate guard rejects missing/ambiguous Resource targets and invalid types/Properties; pending observations and saved-text differences remain warnings. Validate corrected fields and affected reference contracts using only changed-service before/after comparison snapshots in ordinary saves, Task checks/completion and worktree guards. Framework-only changes perform no Model load.
 - Each resource has exactly 1 `CodeBuild.Project.Name` row with a confirmed non-empty literal. Common name validation for design validation/model generation rejects missing, empty, unconfirmed, and duplicate values; Name tags/display labels are not substitutes
 - If CloudFormation stack detailed designs exist, validate stack names, template filenames, and parameter filenames, and confirm equality with generated stack models
 - No generated ARNs exist in `model/`
-- Service template entry indexes and each part are at most 600 lines, without missing parts, invalid references, unregistered parts, or duplicate keys. Validate scope, task boundaries, generation equality, and observed values across all parts as the same service
+- Service template entry indexes and each part are at most 600 lines, without missing parts, invalid references, unregistered parts, or duplicate keys. Validate scope, task boundaries and observed values across all parts as the same service
 - Scenario/result structure and metadata are valid
 - Formatting/static checks succeed
 
 For tasks affecting runtime inputs or behavior, task-type-specific checks cannot be omitted; confirm at least the following. Text-only tasks use the documentation row of [Validation policy](loop-engineering.md#validation-policy), with contract scope and Required changes reviewed before completion.
 
 - `initialization`: `project.json` changes, and target paths and IaC selection are valid
-- `design`: Target authoritative service Model inputs change first, and Markdown and its folded JSON match their deterministic generation results
+- `design`: Target authoritative service Model inputs change first. The generation phase validates and saves the Markdown and its folded JSON
 - `infrastructure`: IaC changes in the `implement` phase; in the `deploy` phase, deploy does not edit IaC; only exact one-shot verified child commit transitions owned by the current Task may be attributed. In the `update` phase, human-changed authoritative service Model inputs, generated Markdown, and IaC are in the same diff. In `destroy`, only post-success observed models/generated views/active contract may change; no IaC validation. Scenarios are unchanged in all phases
 - `scenario-test`: The scenario and current results for the same target change
 - `governance`: Framework files other than the active task change
@@ -257,8 +262,8 @@ expands Deployment scope, Allowed paths or AWS permission.
 
 Assemble full properties authority before Model/catalog/schema/view checks. Input guards
 retain original bytes, comment-only changes, observation absence, parts sets, project and
-actual producer dependencies. Broken authorities stop; stale generated views fail
-in generation/synchronization validation and the default shared Validator.
+actual producer dependencies. Broken authorities stop. Explicit synchronization
+validation, including View-only migration, and Full Validation detect stale Views.
 [Issues diagnostics](issues-investigation.md#scope-and-responsibilities) skip Model/saved
 Markdown display synchronization and generation equality, retaining saved Markdown
 internal consistency and independent Model, reference and design-integrity checks.
@@ -375,7 +380,7 @@ Before design questions, on resume, target changes, before design contract regis
 
 1. Update authoritative environment-specific properties inputs specified by the active prompt. Only when existing-resource retrieval is specified, validate read-only AWS context before repository changes and directly reflect differences in selected properties of human-selected resources to current values.
 2. For existing-resource retrieval, reflect only necessary non-ARN current identifiers in observed.row.*.value. Do not save secrets, generated ARNs, or resource provenance.
-3. Save confirmed design values in the corresponding properties through Change Validation. New Resources require mandatory root properties; existing Resources select only rules related to changed fields and affected reference contracts. Generate required Views without View quality gates or physical-value readiness requirements. Also generate `bucketDefinitions` Macie Job mapping tables from model documents. Retain saved Markdown/JSON for services whose generation fails and save successful services in the same coherent change. Report Model save and View synchronization separately; unresolved required Views prevent Task completion.
+3. Save confirmed design values in the corresponding properties through Change Validation. New Resources require mandatory root properties; existing Resources select only rules related to changed fields and affected reference contracts. Generate and validate required Views through the existing guarded generation path, with its existing handling of unresolved Issues and pending references. Also generate `bucketDefinitions` Macie Job mapping tables from model documents. Retain saved Markdown/JSON for services whose generation fails and save successful services in the same coherent change. Report Model save and View synchronization separately; unresolved required Views prevent Task completion.
 4. For ordinary managed Model-only /update, generate with `sync-model.py --write` and invoke finalize as described in [Local loop execution](#local-loop-execution). For standalone design, run `python -X utf8 framework/scripts/blueprint-loop.py --mode task --write --task-file tasks/<task-name>.md` once to generate and perform final validation. Dedicated operations retain their own generation APIs.
 5. Finish the task without changing IaC, AWS mutation, scenarios, or results.
 
@@ -448,8 +453,8 @@ validation and View generation states separate. PENDING_DEPLOY has its own deplo
 logical reference may pass Model validation before its physical value is deployed. Run
 all mandatory Change Validation checks, including candidate target, type and attribute
 checks; an interrupted or unexecuted mandatory check blocks completion. Preserve pending
-warnings and finish required View generation/comparison using the existing PENDING_DEPLOY
-projection. Retained or not-generated Views do not prove completion. Invalid references,
+warnings and finish required View generation using the existing PENDING_DEPLOY
+projection before final Validation. Retained or not-generated Views do not prove completion. Invalid references,
 unresolved mandatory checks and actual failures block integration. Do not add Full
 Validation to Model updates.
 

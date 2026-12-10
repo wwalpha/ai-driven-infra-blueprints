@@ -641,13 +641,20 @@ def valid_project(root):
     path.write_text(json.dumps(document, indent=2) + "\n")
 
 
-def check_generation_and_task_checks_never_call_full(project_workspace):
+@pytest.mark.parametrize("edit", ["add", "change", "delete"])
+def check_generation_and_task_checks_never_call_full(project_workspace, edit):
     root = project_workspace
     setup(root, ["logs"], ["Logs.LogGroup"])
     valid_project(root)
     path = root / "model/preview/team/logs.properties"
     before = {**logs(retention="bad"), **service_values("logs", ["Logs.LogGroup"])}
-    after = dict(before, **{"desired.row.001-001.value": "changed-name"})
+    after = dict(before)
+    if edit == "add":
+        after.update(logs("002"))
+    elif edit == "delete":
+        before.update(logs("002"))
+    else:
+        after["desired.row.001-001.value"] = "changed-name"
     write_model(path, after)
     view = root / "docs/designs/preview/team/logs.md"
     save_files(generate_files(view, after, root))
@@ -678,7 +685,7 @@ def check_generation_and_task_checks_never_call_full(project_workspace):
             generator.close()
         validator = Validator(root, plan.views, model_validation="change")
         validator.change_plan = plan
-        validator.check_changed_designs()
+        validator.check_changed_inputs()
         assert not validator.errors, validator.errors
         full.assert_not_called()
         internal.assert_not_called()
@@ -769,19 +776,13 @@ def check_nested_changed_schema_value(project_workspace):
     assert result.errors
 
 
-def check_partial_view_generation_is_not_task_pass(project_workspace):
+def check_partial_explicit_view_comparison_fails(project_workspace):
     root = project_workspace
     setup(root, ["logs"], ["Logs.LogGroup"])
     path = root / "model/preview/team/logs.properties"
-    before, after = logs(), logs(retention="14")
-    write_model(path, after)
-    item = change_plan.compare(snapshot(root, before), sources.raw_model(path))
+    write_model(path, logs(retention="14"))
     scope = {("preview", "team", "logs")}
-    plan = change_plan.ChangePlan(
-        changes={next(iter(scope)): item}, views=scope, reads=sources.FileReads()
-    )
-    validator = Validator(root, scope, model_validation="change")
-    validator.change_plan = plan
+    validator = Validator(root, scope)
     with patch.object(
         Validator,
         "_check_generated_service_models",
@@ -791,7 +792,7 @@ def check_partial_view_generation_is_not_task_pass(project_workspace):
             "unverified": [{"reason": "reference", "status": "FAIL"}],
         },
     ):
-        validator.check_changed_designs()
+        validator.check_generated_service_models()
     assert validator.findings.status == "FAIL" and validator.report() != 0
 
 

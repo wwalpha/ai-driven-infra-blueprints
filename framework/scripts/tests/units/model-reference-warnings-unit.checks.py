@@ -126,14 +126,6 @@ def check_pending_view_reports_retained_or_not_generated(tmp_path, retained):
     assert not runtime.pending_view_states(tmp_path, {path: info})
 
 
-def record_model_check(parent, executed, state, scope):
-    executed.append("model")
-    if state == "unchecked":
-        parent.findings.result("required-model-check", scope).metadata.update(
-            complete=False, reason="interrupted"
-        )
-
-
 def generate_pending_view(validator, state, scope):
     result = validator.findings.result("framework.generated-service-model", scope)
     result.status = "FAIL"
@@ -141,33 +133,23 @@ def generate_pending_view(validator, state, scope):
         "complete": False,
         "unavailable_services": {"dev/target/service": {"reason": "reference"}},
         "view_states": {"dev/target/service": "RETAINED_PENDING_DEPLOY"}
-        if state in {"pending", "unchecked"}
+        if state == "pending"
         else {},
     }
     if state == "failure":
         validator.findings.check(False, "generation failed")
 
 
-@pytest.mark.parametrize("state", ["pending", "unchecked", "unresolved", "failure"])
-def check_pending_view_is_separate_from_model_validation(tmp_path, monkeypatch, state):
+@pytest.mark.parametrize("state", ["pending", "unresolved", "failure"])
+def check_migration_keeps_incomplete_view_failure(tmp_path, monkeypatch, state):
     scope = {("dev", "target", "service")}
     parent = Validator(tmp_path, scope, model_validation="change")
-    parent.task_type = "design"
-    parent.change_plan = SimpleNamespace(views=scope)
-    executed = []
-
-    monkeypatch.setattr(
-        parent,
-        "check_changed_inputs",
-        partial(record_model_check, parent, executed, state, scope),
-    )
     monkeypatch.setattr(
         Validator,
         "check_generated_service_models",
         lambda validator: generate_pending_view(validator, state, scope),
     )
-    parent.check_changed_designs()
-    assert executed == ["model"]
+    parent.check_migration_views(scope)
     assert parent.findings.status == "FAIL"
     result = parent.findings.get_result("framework.generated-service-model", scope)
     assert result.status == "FAIL" and not result.metadata["complete"]

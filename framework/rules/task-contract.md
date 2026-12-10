@@ -393,6 +393,14 @@ The active task's `## Required changes` must have unique Requirement IDs, with o
 
 Only `changed:`, `exists:`, `absent:`, and validator-registered `check:` are permitted Acceptance checks. Reject arbitrary commands, unregistered checks, checks without a corresponding Requirement ID, and Requirement IDs without checks.
 
+When generation and final Validation run separately, use `exists:` or `absent:`
+for required View paths. Declare `check:framework.generated-service-model` only
+when the selected invocation performs integrated generation or explicit View
+synchronization validation. Acceptance consumes that invocation's result in Change
+Validation. A required check without a completed result fails.
+The `framework.policy-tables` check retains policy document quality validation
+in a read-only Change Validation run.
+
 ## Self recovery
 
 When an operation error is the LLM's own and can be safely resolved within the
