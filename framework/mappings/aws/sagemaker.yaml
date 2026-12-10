@@ -32,13 +32,13 @@ resourceTypes:
   SageMaker.Domain:
     properties:
       DomainId:
-        model: {include: false}
-        display: {show: false, name: DomainId}
+        model: {include: true}
+        display: {show: true, name: DomainId}
         access: [read-only]
         aws: {getter: provider-sagemaker-domain, path: DomainId, normalize: typed}
       AppNetworkAccessType:
-        model: {include: false}
-        display: {show: false, name: AppNetworkAccessType}
+        model: {include: true}
+        display: {show: true, name: AppNetworkAccessType}
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: AppNetworkAccessType, normalize: typed}
       AppSecurityGroupManagement:
@@ -47,8 +47,8 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: AppSecurityGroupManagement, normalize: typed}
       AuthMode:
-        model: {include: false}
-        display: {show: false, name: AuthMode}
+        model: {include: true}
+        display: {show: true, name: AuthMode}
         access: [create-only]
         aws: {getter: provider-sagemaker-domain, path: AuthMode, normalize: typed}
       DefaultSpaceSettings.CustomFileSystemConfigs[].EFSFileSystemConfig.FileSystemId:
@@ -92,19 +92,19 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: DefaultSpaceSettings.CustomPosixUserConfig.Uid, normalize: typed}
       DefaultSpaceSettings.ExecutionRole:
-        model: {include: false}
-        display: {show: false, name: DefaultSpaceSettings.ExecutionRole}
+        model: {include: true}
+        display: {show: true, name: DefaultSpaceSettings.ExecutionRole}
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: DefaultSpaceSettings.ExecutionRole, normalize: typed}
       DefaultSpaceSettings.JupyterLabAppSettings.AppLifecycleManagement.IdleSettings.IdleTimeoutInMinutes:
-        model: {include: false}
-        display: {show: false, name: DefaultSpaceSettings.JupyterLabAppSettings.AppLifecycleManagement.IdleSettings.IdleTimeoutInMinutes}
+        model: {include: true}
+        display: {show: true, name: DefaultSpaceSettings.JupyterLabAppSettings.AppLifecycleManagement.IdleSettings.IdleTimeoutInMinutes}
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: DefaultSpaceSettings.JupyterLabAppSettings.AppLifecycleManagement.IdleSettings.IdleTimeoutInMinutes,
           normalize: typed}
       DefaultSpaceSettings.JupyterLabAppSettings.AppLifecycleManagement.IdleSettings.LifecycleManagement:
-        model: {include: false}
-        display: {show: false, name: DefaultSpaceSettings.JupyterLabAppSettings.AppLifecycleManagement.IdleSettings.LifecycleManagement}
+        model: {include: true}
+        display: {show: true, name: DefaultSpaceSettings.JupyterLabAppSettings.AppLifecycleManagement.IdleSettings.LifecycleManagement}
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: DefaultSpaceSettings.JupyterLabAppSettings.AppLifecycleManagement.IdleSettings.LifecycleManagement,
           normalize: typed}
@@ -236,8 +236,8 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: 'DefaultSpaceSettings.KernelGatewayAppSettings.LifecycleConfigArns[]', normalize: typed}
       DefaultSpaceSettings.SecurityGroups[]:
-        model: {include: false}
-        display: {show: false, name: 'DefaultSpaceSettings.SecurityGroups[]'}
+        model: {include: true}
+        display: {show: true, name: 'DefaultSpaceSettings.SecurityGroups[]'}
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: 'DefaultSpaceSettings.SecurityGroups[]', normalize: typed}
       DefaultSpaceSettings.SpaceStorageSettings.DefaultEbsStorageSettings.DefaultEbsVolumeSizeInGb:
@@ -370,19 +370,19 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: DefaultUserSettings.DefaultLandingUri, normalize: typed}
       DefaultUserSettings.ExecutionRole:
-        model: {include: false}
-        display: {show: false, name: DefaultUserSettings.ExecutionRole}
+        model: {include: true}
+        display: {show: true, name: DefaultUserSettings.ExecutionRole}
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: DefaultUserSettings.ExecutionRole, normalize: typed}
       DefaultUserSettings.JupyterLabAppSettings.AppLifecycleManagement.IdleSettings.IdleTimeoutInMinutes:
-        model: {include: false}
-        display: {show: false, name: DefaultUserSettings.JupyterLabAppSettings.AppLifecycleManagement.IdleSettings.IdleTimeoutInMinutes}
+        model: {include: true}
+        display: {show: true, name: DefaultUserSettings.JupyterLabAppSettings.AppLifecycleManagement.IdleSettings.IdleTimeoutInMinutes}
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: DefaultUserSettings.JupyterLabAppSettings.AppLifecycleManagement.IdleSettings.IdleTimeoutInMinutes,
           normalize: typed}
       DefaultUserSettings.JupyterLabAppSettings.AppLifecycleManagement.IdleSettings.LifecycleManagement:
-        model: {include: false}
-        display: {show: false, name: DefaultUserSettings.JupyterLabAppSettings.AppLifecycleManagement.IdleSettings.LifecycleManagement}
+        model: {include: true}
+        display: {show: true, name: DefaultUserSettings.JupyterLabAppSettings.AppLifecycleManagement.IdleSettings.LifecycleManagement}
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: DefaultUserSettings.JupyterLabAppSettings.AppLifecycleManagement.IdleSettings.LifecycleManagement,
           normalize: typed}
@@ -559,8 +559,8 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: DefaultUserSettings.RStudioServerProAppSettings.UserGroup, normalize: typed}
       DefaultUserSettings.SecurityGroups[]:
-        model: {include: false}
-        display: {show: false, name: 'DefaultUserSettings.SecurityGroups[]'}
+        model: {include: true}
+        display: {show: true, name: 'DefaultUserSettings.SecurityGroups[]'}
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: 'DefaultUserSettings.SecurityGroups[]', normalize: typed}
       DefaultUserSettings.SharingSettings.NotebookOutputOption:
@@ -621,8 +621,8 @@ resourceTypes:
         aws: {getter: provider-sagemaker-domain, path: 'DefaultUserSettings.StudioWebPortalSettings.HiddenSageMakerImageVersionAliases[].VersionAliases[]',
           normalize: typed}
       DomainName:
-        model: {include: false}
-        display: {show: false, name: DomainName}
+        model: {include: true}
+        display: {show: true, name: DomainName}
         access: [create-only]
         aws: {getter: provider-sagemaker-domain, path: DomainName, normalize: typed}
       DomainSettings.DockerSettings.EnableDockerAccess:
@@ -726,8 +726,8 @@ resourceTypes:
         access: [create-only]
         aws: {getter: provider-sagemaker-domain, path: KmsKeyId, normalize: typed}
       SubnetIds[]:
-        model: {include: false}
-        display: {show: false, name: 'SubnetIds[]'}
+        model: {include: true}
+        display: {show: true, name: 'SubnetIds[]'}
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: 'SubnetIds[]', normalize: typed}
       TagPropagation:
@@ -746,20 +746,20 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: 'Tags[].Value', normalize: typed}
       VpcId:
-        model: {include: false}
-        display: {show: false, name: VpcId}
+        model: {include: true}
+        display: {show: true, name: VpcId}
         access: [conditional-create-only]
         aws: {getter: provider-sagemaker-domain, path: VpcId, normalize: typed}
   SageMaker.Space:
     properties:
       DomainId:
-        model: {include: false}
-        display: {show: false, name: DomainId}
+        model: {include: true}
+        display: {show: true, name: DomainId}
         access: [create-only]
         aws: {getter: provider-sagemaker-space, path: DomainId, normalize: typed}
       OwnershipSettings.OwnerUserProfileName:
-        model: {include: false}
-        display: {show: false, name: OwnershipSettings.OwnerUserProfileName}
+        model: {include: true}
+        display: {show: true, name: OwnershipSettings.OwnerUserProfileName}
         access: [create-only]
         aws: {getter: provider-sagemaker-space, path: OwnershipSettings.OwnerUserProfileName, normalize: typed}
       SpaceDisplayName:
@@ -768,13 +768,13 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-sagemaker-space, path: SpaceDisplayName, normalize: typed}
       SpaceName:
-        model: {include: false}
-        display: {show: false, name: SpaceName}
+        model: {include: true}
+        display: {show: true, name: SpaceName}
         access: [create-only]
         aws: {getter: provider-sagemaker-space, path: SpaceName, normalize: typed}
       SpaceSettings.AppType:
-        model: {include: false}
-        display: {show: false, name: SpaceSettings.AppType}
+        model: {include: true}
+        display: {show: true, name: SpaceSettings.AppType}
         access: [write-only]
         aws: {getter: sdk-sagemaker-space, path: SpaceSettings.AppType, normalize: typed}
       SpaceSettings.CodeEditorAppSettings.AppLifecycleManagement.IdleSettings.IdleTimeoutInMinutes:
@@ -828,8 +828,8 @@ resourceTypes:
         access: [write-only]
         aws: {getter: sdk-sagemaker-space, path: 'SpaceSettings.JupyterLabAppSettings.CodeRepositories[].RepositoryUrl', normalize: typed}
       SpaceSettings.JupyterLabAppSettings.DefaultResourceSpec.InstanceType:
-        model: {include: false}
-        display: {show: false, name: SpaceSettings.JupyterLabAppSettings.DefaultResourceSpec.InstanceType}
+        model: {include: true}
+        display: {show: true, name: SpaceSettings.JupyterLabAppSettings.DefaultResourceSpec.InstanceType}
         access: [write-only]
         aws: {getter: sdk-sagemaker-space, path: SpaceSettings.JupyterLabAppSettings.DefaultResourceSpec.InstanceType, normalize: typed}
       SpaceSettings.JupyterLabAppSettings.DefaultResourceSpec.LifecycleConfigArn:
@@ -838,8 +838,8 @@ resourceTypes:
         access: [write-only]
         aws: {getter: sdk-sagemaker-space, path: SpaceSettings.JupyterLabAppSettings.DefaultResourceSpec.LifecycleConfigArn, normalize: typed}
       SpaceSettings.JupyterLabAppSettings.DefaultResourceSpec.SageMakerImageArn:
-        model: {include: false}
-        display: {show: false, name: SpaceSettings.JupyterLabAppSettings.DefaultResourceSpec.SageMakerImageArn}
+        model: {include: true}
+        display: {show: true, name: SpaceSettings.JupyterLabAppSettings.DefaultResourceSpec.SageMakerImageArn}
         access: [write-only]
         aws: {getter: sdk-sagemaker-space, path: SpaceSettings.JupyterLabAppSettings.DefaultResourceSpec.SageMakerImageArn, normalize: typed}
       SpaceSettings.JupyterLabAppSettings.DefaultResourceSpec.SageMakerImageVersionArn:
@@ -928,8 +928,8 @@ resourceTypes:
         access: [write-only]
         aws: {getter: sdk-sagemaker-space, path: SpaceSettings.SpaceStorageSettings.EbsStorageSettings.EbsVolumeSizeInGb, normalize: typed}
       SpaceSharingSettings.SharingType:
-        model: {include: false}
-        display: {show: false, name: SpaceSharingSettings.SharingType}
+        model: {include: true}
+        display: {show: true, name: SpaceSharingSettings.SharingType}
         access: [create-only]
         aws: {getter: provider-sagemaker-space, path: SpaceSharingSettings.SharingType, normalize: typed}
       Tags[].Key:

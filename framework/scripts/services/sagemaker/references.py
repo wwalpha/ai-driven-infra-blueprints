@@ -16,6 +16,19 @@ REFERENCES = ReferenceTables(
     linked_subnets={
         "SageMaker.Domain.SubnetIds[]",
     },
+    reference_properties={
+        "SageMaker.Domain.DefaultSpaceSettings.ExecutionRole": ("IAM.Role", "Arn"),
+        "SageMaker.Domain.DefaultSpaceSettings.SecurityGroups[]": (
+            "EC2.SecurityGroup",
+            "GroupId",
+        ),
+        "SageMaker.Domain.DefaultUserSettings.ExecutionRole": ("IAM.Role", "Arn"),
+        "SageMaker.Domain.DefaultUserSettings.SecurityGroups[]": (
+            "EC2.SecurityGroup",
+            "GroupId",
+        ),
+        "SageMaker.Space.DomainId": ("SageMaker.Domain", "DomainId"),
+    },
     import_properties={
         "SageMaker.Domain.DomainSettings.RStudioServerProDomainSettings.DomainExecutionRoleArn": (
             "IAM.Role",
