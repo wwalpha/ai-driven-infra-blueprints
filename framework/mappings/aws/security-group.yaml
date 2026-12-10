@@ -67,8 +67,8 @@ resourceTypes:
         access: [read-write]
         aws: {getter: group, path: 'SecurityGroupEgress[].Description', normalize: typed}
       SecurityGroupEgress[].DestinationPrefixListId:
-        model: {include: false}
-        display: {show: false, name: 'SecurityGroupEgress[].DestinationPrefixListId'}
+        model: {include: true}
+        display: {show: true, name: 'SecurityGroupEgress[].DestinationPrefixListId'}
         access: [read-write]
         aws: {getter: provider-ec2-securitygroup, path: 'SecurityGroupEgress[].DestinationPrefixListId', normalize: typed}
       SecurityGroupEgress[].DestinationSecurityGroupId:
