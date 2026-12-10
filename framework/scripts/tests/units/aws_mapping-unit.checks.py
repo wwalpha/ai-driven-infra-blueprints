@@ -448,6 +448,25 @@ def check_v3_registry():
             # Restore only the two authorized flags in a test-local copy for the original hash.
             baseline_properties["ec2"][kind][name]["model"]["include"] = False
             baseline_properties["ec2"][kind][name]["display"]["show"] = False
+    bucket_properties = baseline_properties["s3"]["S3.Bucket"]
+    for field in (
+        "AllowedHeaders",
+        "AllowedMethods",
+        "AllowedOrigins",
+        "ExposedHeaders",
+    ):
+        key = f"CorsConfiguration.CorsRules[].{field}"
+        prop = bucket_properties.pop(key)
+        assert prop["model"] == {"include": True}
+        display = key.replace("ExposedHeaders", "ExposeHeaders")
+        assert prop["display"] == {"show": True, "name": display}
+        assert prop["access"] == ["read-write"]
+        assert prop["aws"] == {
+            "getter": "provider-s3-bucket",
+            "path": key,
+            "normalize": "typed",
+        }
+
     replication = {
         name: prop
         for name, prop in properties["s3"]["S3.Bucket"].items()

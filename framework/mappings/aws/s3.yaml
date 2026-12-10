@@ -79,6 +79,26 @@ resourceTypes:
         display: {show: true, name: 'BucketEncryption[].SSEAlgorithm'}
         access: [read-write]
         aws: {getter: encryption, path: 'ServerSideEncryptionConfiguration[].ApplyServerSideEncryptionByDefault.SSEAlgorithm', normalize: typed}
+      CorsConfiguration.CorsRules[].AllowedHeaders:
+        model: {include: true}
+        display: {show: true, name: 'CorsConfiguration.CorsRules[].AllowedHeaders'}
+        access: [read-write]
+        aws: {getter: provider-s3-bucket, path: 'CorsConfiguration.CorsRules[].AllowedHeaders', normalize: typed}
+      CorsConfiguration.CorsRules[].AllowedMethods:
+        model: {include: true}
+        display: {show: true, name: 'CorsConfiguration.CorsRules[].AllowedMethods'}
+        access: [read-write]
+        aws: {getter: provider-s3-bucket, path: 'CorsConfiguration.CorsRules[].AllowedMethods', normalize: typed}
+      CorsConfiguration.CorsRules[].AllowedOrigins:
+        model: {include: true}
+        display: {show: true, name: 'CorsConfiguration.CorsRules[].AllowedOrigins'}
+        access: [read-write]
+        aws: {getter: provider-s3-bucket, path: 'CorsConfiguration.CorsRules[].AllowedOrigins', normalize: typed}
+      CorsConfiguration.CorsRules[].ExposedHeaders:
+        model: {include: true}
+        display: {show: true, name: 'CorsConfiguration.CorsRules[].ExposeHeaders'}
+        access: [read-write]
+        aws: {getter: provider-s3-bucket, path: 'CorsConfiguration.CorsRules[].ExposedHeaders', normalize: typed}
       LifecycleConfiguration.Rules[].AbortIncompleteMultipartUpload.DaysAfterInitiation:
         model: {include: false}
         display: {show: false, name: 'LifecycleConfiguration.Rules[].AbortIncompleteMultipartUpload.DaysAfterInitiation'}

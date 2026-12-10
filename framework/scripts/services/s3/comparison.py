@@ -70,6 +70,8 @@ RULES = {
             BucketEncryption
             BucketEncryption.ServerSideEncryptionConfiguration[]
             BucketEncryption.ServerSideEncryptionConfiguration[].ServerSideEncryptionByDefault
+            CorsConfiguration
+            CorsConfiguration.CorsRules[]
             LifecycleConfiguration
             LifecycleConfiguration.Rules[]
             LifecycleConfiguration.Rules[].AbortIncompleteMultipartUpload
@@ -122,6 +124,11 @@ RULES = {
         """,
         ordered="""
             BucketEncryption.ServerSideEncryptionConfiguration
+            CorsConfiguration.CorsRules
+            CorsConfiguration.CorsRules[].AllowedHeaders
+            CorsConfiguration.CorsRules[].AllowedMethods
+            CorsConfiguration.CorsRules[].AllowedOrigins
+            CorsConfiguration.CorsRules[].ExposedHeaders
             LifecycleConfiguration.Rules
             LifecycleConfiguration.Rules[].NoncurrentVersionTransitions
             LifecycleConfiguration.Rules[].TagFilters

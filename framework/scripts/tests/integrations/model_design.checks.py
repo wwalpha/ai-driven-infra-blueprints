@@ -17,7 +17,9 @@ from model.identity import Resolver
 from model.projection import validate_json_documents
 from model.render import generate_files
 from model.sources import scope_for, source_inputs
+from model.validations import full_inputs
 from services.registry import REGISTRY
+from support import issues_scan_fixtures
 from support.model_design_fixtures import (
     ROOT,
     SYNC,
@@ -990,6 +992,69 @@ def test_glue_trigger_design_and_iac_comparison(root, project):
         ).equal
         is False
     )
+
+
+
+def test_s3_cors_model_design_and_iac_comparison(root):
+    service_models, template = issues_scan_fixtures.fixture(root, services=("s3",))
+    values = service_models["s3"]
+    prefix = "S3.Bucket.CorsConfiguration"
+    rules = [
+        {
+            "AllowedHeaders": ["x-amz-*", "Content-Type"],
+            "AllowedMethods": ["GET", "HEAD"],
+            "AllowedOrigins": ["https://app.example.com", "https://admin.example.com"],
+            "ExposedHeaders": ["ETag"],
+        },
+        {
+            "AllowedMethods": ["PUT"],
+            "AllowedOrigins": ["https://upload.example.com"],
+        },
+    ]
+    row_number = 6
+    for rule_number, rule in enumerate(rules, 1):
+        for field, value in rule.items():
+            row = f"desired.row.001-{row_number:03d}"
+            values[f"{row}.property"] = f"{prefix}.CorsRules[{rule_number}].{field}"
+            values[f"{row}.value"] = f"`{json.dumps(value)}`"
+            values[f"{row}.comment"] = "CORS 設定"
+            row_number += 1
+
+    design = root / "docs/designs/dev/123456789012/s3.md"
+    output = roundtrip(design, values, root)
+    assert "CorsRules[1].AllowedHeaders" in output, output
+    assert "CorsRules[1].AllowedMethods" in output, output
+    assert "CorsRules[1].ExposeHeaders" in output, output
+    assert "CorsRules[2].AllowedOrigins" in output, output
+    assert "CorsRules[2].ExposeHeaders" not in output
+
+    source = root / "model/dev/123456789012/s3.properties"
+    saved = load_model(source).authoritative
+    expose_field = "desired.row.001-009.property"
+    assert saved[expose_field] == f"{prefix}.CorsRules[1].ExposedHeaders"
+    assert saved["desired.row.001-009.value"] == '`["ETag"]`'
+    findings = full_inputs.check_model_inputs(source, saved, root, definitions_root=ROOT)
+    assert not findings.errors, findings.errors
+
+    invalid = {**saved, "desired.row.001-007.value": '`["OPTIONS"]`'}
+    findings = full_inputs.check_model_inputs(source, invalid, root, definitions_root=ROOT)
+    assert any(
+        f"{prefix}.CorsRules[1].AllowedMethods" in error and "must be one of" in error
+        for error in findings.errors
+    ), findings.errors
+
+    bucket = template["Resources"]["Bucket"]["Properties"]
+    bucket["CorsConfiguration"] = {"CorsRules": rules}
+    issues_scan_fixtures.mutate_template(root, template)
+    _, records = issues_scan_fixtures.compare(root, ["s3"])
+    cors = [record for record in records if record["property"] == prefix]
+    assert [record["category"] for record in cors] == ["matched"], records
+
+    bucket["CorsConfiguration"]["CorsRules"] = rules[::-1]
+    issues_scan_fixtures.mutate_template(root, template)
+    _, records = issues_scan_fixtures.compare(root, ["s3"])
+    cors = [record for record in records if record["property"] == prefix]
+    assert [record["category"] for record in cors] == ["difference"], records
 
 
 if __name__ == "__main__":
