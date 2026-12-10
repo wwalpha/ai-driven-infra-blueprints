@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import tempfile
+from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from functools import partial
 from pathlib import Path
@@ -43,10 +44,10 @@ DESIGN = Path("docs/designs") / TARGET
 SERVICES = ("datazone", "iam")
 
 
-def ref(kind, attribute):
+def ref(kind, attribute, number=1):
     return {
         "$modelRef": {
-            "logicalId": kind.replace(".", "_") + "_001",
+            "logicalId": f"{kind.replace('.', '_')}_{number:03d}",
             "attribute": attribute,
         }
     }
@@ -88,18 +89,19 @@ def policy(domain_arn, project_id, domain_id, connection_id):
 
 
 def model_service(service, resources):
+    counts = Counter(kind for kind, *_ in resources)
     values = {
         "display.service.title": f"# {service} 詳細設計",
         f"desired.service.{service}.serviceId": service,
-        f"desired.service.{service}.ownedCatalogResourceTypes": ",".join(
-            r[0] for r in resources
-        ),
-        "desired.service.identity.lastAllocated": encoded({r[0]: 1 for r in resources}),
+        f"desired.service.{service}.ownedCatalogResourceTypes": ",".join(counts),
+        "desired.service.identity.lastAllocated": encoded(counts),
     }
+    allocated = Counter()
     for number, (kind, logical, settings, outputs) in enumerate(resources, 1):
+        allocated[kind] += 1
         rid = f"{number:03d}"
         prefix = f"desired.resource.{rid}."
-        internal = kind.replace(".", "_") + "_001"
+        internal = f"{kind.replace('.', '_')}_{allocated[kind]:03d}"
         values.update(
             {
                 prefix + "resourceType": kind,
@@ -109,8 +111,12 @@ def model_service(service, resources):
                 f"display.resource.{rid}.comment": "テスト用のリソース",
             }
         )
-        rows = [(prop, ref(kind, prop), current) for prop, current in outputs.items()]
-        rows.extend((prop, value, None) for prop, value in settings.items())
+        rows = [
+            (prop, ref(kind, prop, allocated[kind]), current)
+            for prop, current in outputs.items()
+        ]
+        settings = settings.items() if isinstance(settings, dict) else settings
+        rows.extend((prop, value, None) for prop, value in settings)
         for index, (prop, value, current) in enumerate(rows, 1):
             row = f"{rid}-{index:03d}"
             base = f"desired.row.{row}."
@@ -463,6 +469,137 @@ def candidate_files(candidate, values):
         for part, content in split(path, data).items():
             part.parent.mkdir(parents=True, exist_ok=True)
             part.write_text(content, encoding="utf-8")
+
+
+@it_case
+def check_project_profile_details():
+    domain = "DataZone.Domain"
+    blueprint = "DataZone.EnvironmentBlueprintConfiguration"
+    profile = "DataZone.ProjectProfile"
+    pending = "PENDING_DEPLOY"
+    env = "EnvironmentConfigurations[]"
+    override = f"{env}.ConfigurationParameters.ParameterOverrides[]"
+    resources = [
+        (
+            domain,
+            "Domain",
+            {"Name": "dzdm-fixture-dev"},
+            {"Id": pending, "RootDomainUnitId": pending},
+        ),
+        (
+            blueprint,
+            "Blueprint",
+            {
+                "DomainIdentifier": ref(domain, "Id"),
+                "EnvironmentBlueprintIdentifier": "tooling",
+                "EnabledRegions[]": REGION,
+            },
+            {"DomainId": pending, "EnvironmentBlueprintId": pending},
+        ),
+    ]
+    for name in ("pii", "standard"):
+        settings = [
+            ("Name", f"dzpp-fixture-dev-{name}"),
+            ("DomainIdentifier", ref(domain, "Id")),
+            ("DomainUnitIdentifier", ref(domain, "RootDomainUnitId")),
+            ("Status", "ENABLED"),
+            ("UseDefaultConfigurations", False),
+            (f"{env}.Name", "Tooling"),
+            (f"{env}.EnvironmentBlueprintId", ref(blueprint, "EnvironmentBlueprintId")),
+            (f"{env}.DeploymentMode", "ON_CREATE"),
+            (f"{env}.AwsAccount.AwsAccountId", ACCOUNT),
+            (f"{env}.AwsRegion.RegionName", REGION),
+        ]
+        for number in range(1, 10):
+            settings.extend(
+                [
+                    (f"{override}.Name", f"setting{number}"),
+                    (f"{override}.Value", f"{name}-{number}"),
+                    (f"{override}.IsEditable", False),
+                ]
+            )
+        resources.append((profile, name.title(), settings, {"Identifier": pending}))
+
+    with fixture() as root:
+        json_file(
+            root / "project.json",
+            {
+                "projectName": "fixture",
+                "targets": [
+                    {
+                        "environment": "dev",
+                        "alias": "cde",
+                        "awsAccountId": ACCOUNT,
+                        "awsRegion": REGION,
+                        "iacEngine": "cloudformation",
+                    }
+                ],
+            },
+        )
+        model = write_model(
+            root / "model/dev/cde/datazone.properties",
+            model_service("datazone", resources),
+        )
+        source = model.read_bytes()
+        git(root, "add", ".")
+        git(root, "commit", "-qm", "Synthetic ProjectProfile Model")
+        task = "tasks/profile-view.md"
+        design = "docs/designs/dev/cde/datazone.md"
+        files = f"- `{task}`\n- `{design}`\n"
+        start(
+            root,
+            task,
+            "## Task contract\n- Task type: `migration`\n- Task status: `running`\n"
+            "## Validation scope\n- `dev/cde/datazone`\n"
+            "## Required changes\n- [R1] Generate the ProjectProfile design.\n"
+            "## Acceptance checks\n- [R1] `check:framework.generated-service-model`\n"
+            f"## Modified files\n{files}## Allowed paths\n{files}",
+        )
+        sync = module("sync-model.py", "blueprint_sync_model").main
+        args = ("--repository-root", root, "--scope", "dev/cde/datazone")
+        with patch.dict(os.environ, {"BLUEPRINT_TASK_FILE": task}):
+            cli(sync, *args, "--write")
+            cli(sync, *args)
+        assert model.read_bytes() == source
+        view = (root / design).read_text(encoding="utf-8")
+        for name in ("pii", "standard"):
+            detail = view.split(f"### {profile}: dzpp-fixture-dev-{name}\n")[1]
+            rows = [
+                line.split(" | ")[1:3]
+                for line in detail.split("\n### ", 1)[0].splitlines()
+                if line.startswith("| ") and line[2].isdigit()
+            ]
+            display_env = "EnvironmentConfigurations[1]"
+            expected = [
+                ["Identifier", "`PENDING_DEPLOY`"],
+                ["DomainIdentifier", "[PENDING_DEPLOY](#resource-DataZone_Domain_001)"],
+                ["DomainUnitIdentifier", "[PENDING_DEPLOY](#resource-DataZone_Domain_001)"],
+                [f"{display_env}.AwsAccount.AwsAccountId", f"`{ACCOUNT}`"],
+                [f"{display_env}.AwsRegion.RegionName", f"`{REGION}`"],
+            ]
+            for number in range(1, 10):
+                path = f"{display_env}.ConfigurationParameters.ParameterOverrides[{number}]"
+                expected.extend(
+                    [
+                        [f"{path}.IsEditable", "`false`"],
+                        [f"{path}.Name", f"`setting{number}`"],
+                        [f"{path}.Value", f"`{name}-{number}`"],
+                    ]
+                )
+            expected.extend(
+                [
+                    [f"{display_env}.DeploymentMode", "`ON_CREATE`"],
+                    [
+                        f"{display_env}.EnvironmentBlueprintId",
+                        "[PENDING_DEPLOY](#resource-DataZone_EnvironmentBlueprintConfiguration_001)",
+                    ],
+                    [f"{display_env}.Name", "`Tooling`"],
+                    ["Name", f"`dzpp-fixture-dev-{name}`"],
+                    ["Status", "`ENABLED`"],
+                    ["UseDefaultConfigurations", "`false`"],
+                ]
+            )
+            assert rows == expected, (name, rows)
 
 
 @it_case
@@ -822,6 +959,7 @@ def fail_after_first_write(models, before, output):
 
 
 if __name__ == "__main__":
+    check_project_profile_details()
     check_unified_studio_flow()
     check_invalid_candidates_and_task_selection()
     check_candidate_input_detection_and_rollback()

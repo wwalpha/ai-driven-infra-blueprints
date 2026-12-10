@@ -393,6 +393,24 @@ def check_v3_registry():
     assert root_unit["aws"] == {
         "getter": "sdk-datazone-domain", "path": "rootDomainUnitId", "normalize": "typed",
     }
+    profile = baseline_properties["datazone"]["DataZone.ProjectProfile"]
+    for prop in profile.values():
+        assert prop["model"]["include"] is True and prop["display"]["show"] is True
+        prop["model"]["include"] = prop["display"]["show"] = False
+    domain_unit = profile["DomainUnitIdentifier"]
+    assert domain_unit.pop("source")["classification"] == "sdk_unavailable"
+    domain_unit["aws"] = {
+        "getter": "sdk-datazone-projectprofile",
+        "path": "domainUnitId",
+        "normalize": "typed",
+    }
+    definitions["datazone"]["sdk-datazone-projectprofile"] = {
+        "kind": "sdk",
+        "service": "datazone",
+        "operation": "get_project_profile",
+        "result": "$",
+        "resourceType": "DataZone.ProjectProfile",
+    }
     grant = baseline_properties["datazone"].pop("DataZone.PolicyGrant")
     assert set(grant) == {
         "GrantId", "DomainIdentifier", "EntityIdentifier", "EntityType",
@@ -650,7 +668,7 @@ def check_v3_registry():
     for values, expected in [
         (
             baseline_properties,
-            "d2d8672352703fc9e7b0e5ae3d55e4f669ce5ab6def29a1a7b2c2a5d3580051f",
+            "d545c046d9a88a39bb10d298230964c469156e5280be0436e7e6be0fcec066d2",
         ),
         (
             definitions,

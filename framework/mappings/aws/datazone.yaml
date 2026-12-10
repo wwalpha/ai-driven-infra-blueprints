@@ -132,12 +132,6 @@ getters:
     result: ResourceDescription.Properties
     resourceType: DataZone.ProjectProfile
     identifier: [/properties/DomainIdentifier, /properties/Identifier]
-  sdk-datazone-projectprofile:
-    kind: sdk
-    service: datazone
-    operation: get_project_profile
-    result: $
-    resourceType: DataZone.ProjectProfile
 resourceTypes:
   DataZone.Connection:
     properties:
@@ -1319,118 +1313,122 @@ resourceTypes:
   DataZone.ProjectProfile:
     properties:
       Identifier:
-        model: {include: false}
-        display: {show: false, name: Identifier}
+        model: {include: true}
+        display: {show: true, name: Identifier}
         access: [read-only]
         aws: {getter: provider-datazone-projectprofile, path: Identifier, normalize: typed}
       AllowCustomProjectResourceTags:
-        model: {include: false}
-        display: {show: false, name: AllowCustomProjectResourceTags}
+        model: {include: true}
+        display: {show: true, name: AllowCustomProjectResourceTags}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: AllowCustomProjectResourceTags, normalize: typed}
       Description:
-        model: {include: false}
-        display: {show: false, name: Description}
+        model: {include: true}
+        display: {show: true, name: Description}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: Description, normalize: typed}
       DomainIdentifier:
-        model: {include: false}
-        display: {show: false, name: DomainIdentifier}
+        model: {include: true}
+        display: {show: true, name: DomainIdentifier}
         access: [create-only]
         aws: {getter: provider-datazone-projectprofile, path: DomainIdentifier, normalize: typed}
       DomainUnitIdentifier:
-        model: {include: false}
-        display: {show: false, name: DomainUnitIdentifier}
+        model: {include: true}
+        display: {show: true, name: DomainUnitIdentifier}
         access: [write-only]
-        aws: {getter: sdk-datazone-projectprofile, path: domainUnitId, normalize: typed}
+        source:
+          kind: model
+          location: desired row DataZone.ProjectProfile.DomainUnitIdentifier
+          constraint: The pinned provider schema declares DomainUnitIdentifier write-only, and the DataZone adapter does not read project profiles.
+          classification: sdk_unavailable
       EnvironmentConfigurations[].AwsAccount.AwsAccountId:
-        model: {include: false}
-        display: {show: false, name: 'EnvironmentConfigurations[].AwsAccount.AwsAccountId'}
+        model: {include: true}
+        display: {show: true, name: 'EnvironmentConfigurations[].AwsAccount.AwsAccountId'}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: 'EnvironmentConfigurations[].AwsAccount.AwsAccountId', normalize: typed}
       EnvironmentConfigurations[].AwsRegion.RegionName:
-        model: {include: false}
-        display: {show: false, name: 'EnvironmentConfigurations[].AwsRegion.RegionName'}
+        model: {include: true}
+        display: {show: true, name: 'EnvironmentConfigurations[].AwsRegion.RegionName'}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: 'EnvironmentConfigurations[].AwsRegion.RegionName', normalize: typed}
       EnvironmentConfigurations[].ConfigurationParameters.ParameterOverrides[].IsEditable:
-        model: {include: false}
-        display: {show: false, name: 'EnvironmentConfigurations[].ConfigurationParameters.ParameterOverrides[].IsEditable'}
+        model: {include: true}
+        display: {show: true, name: 'EnvironmentConfigurations[].ConfigurationParameters.ParameterOverrides[].IsEditable'}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: 'EnvironmentConfigurations[].ConfigurationParameters.ParameterOverrides[].IsEditable', normalize: typed}
       EnvironmentConfigurations[].ConfigurationParameters.ParameterOverrides[].Name:
-        model: {include: false}
-        display: {show: false, name: 'EnvironmentConfigurations[].ConfigurationParameters.ParameterOverrides[].Name'}
+        model: {include: true}
+        display: {show: true, name: 'EnvironmentConfigurations[].ConfigurationParameters.ParameterOverrides[].Name'}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: 'EnvironmentConfigurations[].ConfigurationParameters.ParameterOverrides[].Name', normalize: typed}
       EnvironmentConfigurations[].ConfigurationParameters.ParameterOverrides[].Value:
-        model: {include: false}
-        display: {show: false, name: 'EnvironmentConfigurations[].ConfigurationParameters.ParameterOverrides[].Value'}
+        model: {include: true}
+        display: {show: true, name: 'EnvironmentConfigurations[].ConfigurationParameters.ParameterOverrides[].Value'}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: 'EnvironmentConfigurations[].ConfigurationParameters.ParameterOverrides[].Value', normalize: typed}
       EnvironmentConfigurations[].ConfigurationParameters.SsmPath:
-        model: {include: false}
-        display: {show: false, name: 'EnvironmentConfigurations[].ConfigurationParameters.SsmPath'}
+        model: {include: true}
+        display: {show: true, name: 'EnvironmentConfigurations[].ConfigurationParameters.SsmPath'}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: 'EnvironmentConfigurations[].ConfigurationParameters.SsmPath', normalize: typed}
       EnvironmentConfigurations[].DeploymentMode:
-        model: {include: false}
-        display: {show: false, name: 'EnvironmentConfigurations[].DeploymentMode'}
+        model: {include: true}
+        display: {show: true, name: 'EnvironmentConfigurations[].DeploymentMode'}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: 'EnvironmentConfigurations[].DeploymentMode', normalize: typed}
       EnvironmentConfigurations[].DeploymentOrder:
-        model: {include: false}
-        display: {show: false, name: 'EnvironmentConfigurations[].DeploymentOrder'}
+        model: {include: true}
+        display: {show: true, name: 'EnvironmentConfigurations[].DeploymentOrder'}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: 'EnvironmentConfigurations[].DeploymentOrder', normalize: typed}
       EnvironmentConfigurations[].Description:
-        model: {include: false}
-        display: {show: false, name: 'EnvironmentConfigurations[].Description'}
+        model: {include: true}
+        display: {show: true, name: 'EnvironmentConfigurations[].Description'}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: 'EnvironmentConfigurations[].Description', normalize: typed}
       EnvironmentConfigurations[].EnvironmentBlueprintId:
-        model: {include: false}
-        display: {show: false, name: 'EnvironmentConfigurations[].EnvironmentBlueprintId'}
+        model: {include: true}
+        display: {show: true, name: 'EnvironmentConfigurations[].EnvironmentBlueprintId'}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: 'EnvironmentConfigurations[].EnvironmentBlueprintId', normalize: typed}
       EnvironmentConfigurations[].Name:
-        model: {include: false}
-        display: {show: false, name: 'EnvironmentConfigurations[].Name'}
+        model: {include: true}
+        display: {show: true, name: 'EnvironmentConfigurations[].Name'}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: 'EnvironmentConfigurations[].Name', normalize: typed}
       Name:
-        model: {include: false}
-        display: {show: false, name: Name}
+        model: {include: true}
+        display: {show: true, name: Name}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: Name, normalize: typed}
       ProjectResourceTagsDescription:
-        model: {include: false}
-        display: {show: false, name: ProjectResourceTagsDescription}
+        model: {include: true}
+        display: {show: true, name: ProjectResourceTagsDescription}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: ProjectResourceTagsDescription, normalize: typed}
       ProjectResourceTags[].IsValueEditable:
-        model: {include: false}
-        display: {show: false, name: 'ProjectResourceTags[].IsValueEditable'}
+        model: {include: true}
+        display: {show: true, name: 'ProjectResourceTags[].IsValueEditable'}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: 'ProjectResourceTags[].IsValueEditable', normalize: typed}
       ProjectResourceTags[].Key:
-        model: {include: false}
-        display: {show: false, name: 'ProjectResourceTags[].Key'}
+        model: {include: true}
+        display: {show: true, name: 'ProjectResourceTags[].Key'}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: 'ProjectResourceTags[].Key', normalize: typed}
       ProjectResourceTags[].Value:
-        model: {include: false}
-        display: {show: false, name: 'ProjectResourceTags[].Value'}
+        model: {include: true}
+        display: {show: true, name: 'ProjectResourceTags[].Value'}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: 'ProjectResourceTags[].Value', normalize: typed}
       Status:
-        model: {include: false}
-        display: {show: false, name: Status}
+        model: {include: true}
+        display: {show: true, name: Status}
         access: [read-write]
         aws: {getter: provider-datazone-projectprofile, path: Status, normalize: typed}
       UseDefaultConfigurations:
-        model: {include: false}
-        display: {show: false, name: UseDefaultConfigurations}
+        model: {include: true}
+        display: {show: true, name: UseDefaultConfigurations}
         access: [write-only, create-only]
         source:
           kind: model
