@@ -1,6 +1,7 @@
 """Shared position-bound links through existing service displays; no AWS access."""
 
 import copy
+import html
 import json
 import sys
 from pathlib import Path
@@ -469,12 +470,27 @@ def test_marker_collision_and_comment_source_preservation(models):
         '{"collision": "\\u0062lueprint-reference-x0"}'
     )
     with input_context(read_only=True):
-        presentation = Presentation(values, path, models)
+        link = "[source & <tag>](s3.md#s3-saved-anchor)"
+        with patch.object(Presentation, "link", return_value=link):
+            presentation = Presentation(values, path, models)
         assert all(
             "blueprint-reference-xx" in marker for marker in presentation.marker_links
         )
         marker = next(iter(presentation.marker_links))
-        link = presentation.marker_links[marker]
+        escaped = html.escape(marker, quote=False)
+        assert escaped != marker
+        token = presentation.tokens[0]
+        similar = marker.replace("#s3-saved-anchor", "#different-anchor")
+        unknown = marker.replace(token, token[:-1] + "0-")
+        assert presentation.cell("baseline", similar) == "baseline"
+        assert (
+            presentation.fragment(f"`{similar}` `{unknown}`") == f"`{similar}` `{unknown}`"
+        )
+        assert (
+            presentation.fragment(f"<code>{escaped} / {marker} / {unknown}</code>")
+            == f"{link}<code> / </code>{link}<code> / {unknown}</code>"
+        )
+        assert presentation.unmark(f"{token} {unknown}") == f" {unknown}"
         baseline = [
             "| `ordinary` | <!-- source: " + link + " --> comment " + link + " |"
         ]
@@ -610,6 +626,11 @@ def test_same_file_and_existing_link(models):
         {"--self": reference("Glue_Job_001", "Name")},
     )
     with input_context(read_only=True):
+        presentation = Presentation(values, path, models)
+        assert not presentation.tokens
+        plain = "`blueprint-reference-0-`"
+        assert presentation.fragment(plain) == presentation.unmark(plain) == plain
+        assert presentation.cell(plain, plain) == plain
         markdown = generate_markdown(path, values, FRAMEWORK)
         assert "| `consumer` | <!-- glue-arguments-source:" in markdown
         assert "$modelRef" in restore(path, markdown, values)

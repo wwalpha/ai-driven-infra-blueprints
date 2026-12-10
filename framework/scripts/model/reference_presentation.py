@@ -149,21 +149,24 @@ class Presentation:
         prefix = "blueprint-reference-"
         while any(prefix in text for text in inputs):
             prefix += "x"
-        self.markers = {
-            pos: ref.link[:1] + f"{prefix}{index}-" + ref.link[1:]
-            for index, (pos, ref) in enumerate(self.references.items())
-            if ref.link
-        }
-        self.tokens = tuple(
-            f"{prefix}{index}-"
-            for index, ref in enumerate(self.references.values())
-            if ref.link
+        self._marker_prefix = prefix
+        self.markers = {}
+        self.marker_links = {}
+        self._markers_by_token = {}
+        for index, (pos, ref) in enumerate(self.references.items()):
+            if not ref.link:
+                continue
+            token = f"{prefix}{index}-"
+            marker = ref.link[:1] + token + ref.link[1:]
+            variants = (marker, html.escape(marker, quote=False))
+            self.markers[pos] = marker
+            self._markers_by_token[token] = variants
+            for variant in variants:
+                self.marker_links[variant] = ref.link
+        self.tokens = tuple(self._markers_by_token)
+        self._token_pattern = (
+            re.compile(re.escape(prefix) + r"[0-9]+-") if self.tokens else None
         )
-        self.marker_links = {
-            variant: self.references[pos].link
-            for pos, marker in self.markers.items()
-            for variant in (marker, html.escape(marker, quote=False))
-        }
 
     def link(self, node, *, position, result=None, **contract):
         try:
@@ -337,6 +340,10 @@ class Presentation:
         return result
 
     def cell(self, original, marked):
+        if original == marked and (
+            self._token_pattern is None or self._marker_prefix not in marked
+        ):
+            return original
         original_parts = re.split(r"(<!--.*?-->)", original)
         marked_parts = re.split(r"(<!--.*?-->)", marked)
         if len(original_parts) != len(marked_parts):
@@ -345,21 +352,39 @@ class Presentation:
             self.unmark(displayed)
             if source.startswith("<!--")
             else self.fragment(displayed)
-            if any(marker in displayed for marker in self.marker_links)
+            if self._marker_prefix in displayed
+            and (source == displayed or next(self._marker_matches(displayed), None))
             else source
             for source, displayed in zip(original_parts, marked_parts, strict=True)
         )
 
     def unmark(self, value):
-        for token in self.tokens:
-            value = value.replace(token, "")
-        return value
+        if self._token_pattern is None or self._marker_prefix not in value:
+            return value
+        return self._token_pattern.sub(
+            lambda match: "" if match[0] in self._markers_by_token else match[0],
+            value,
+        )
+
+    def _marker_matches(self, text):
+        if self._token_pattern is None or self._marker_prefix not in text:
+            return
+        for token in self._token_pattern.finditer(text):
+            start = token.start() - 1
+            if start < 0:
+                continue
+            for marker in self._markers_by_token.get(token[0], ()):
+                if text.startswith(marker, start):
+                    yield start, marker
+                    break
 
     def fragment(self, value):
-        pattern = "(" + "|".join(map(re.escape, self.marker_links)) + ")"
+        if self._token_pattern is None or self._marker_prefix not in value:
+            return value
         result = []
         for span in re.split(r"(`[^`]*`|<code>.*?</code>)", value):
-            if not any(marker in span for marker in self.marker_links):
+            matches = list(self._marker_matches(span))
+            if not matches:
                 result.append(span)
                 continue
             opening, closing = (
@@ -369,17 +394,15 @@ class Presentation:
                 if span.startswith("<code>") and span.endswith("</code>")
                 else ("", "")
             )
-            body = span[len(opening) : -len(closing)] if closing else span
-            result.append(
-                "".join(
-                    self.marker_links[part]
-                    if part in self.marker_links
-                    else opening + part + closing
-                    if part
-                    else ""
-                    for part in re.split(pattern, body)
-                )
-            )
+            offset = len(opening)
+            for start, marker in matches:
+                if start > offset:
+                    result.append(opening + span[offset:start] + closing)
+                result.append(self.marker_links[marker])
+                offset = start + len(marker)
+            tail = span[offset : len(span) - len(closing)]
+            if tail:
+                result.append(opening + tail + closing)
         return "".join(result)
 
     def lines(self, baseline, marked):
