@@ -918,8 +918,8 @@ resourceTypes:
         access: [write-only]
         aws: {getter: sdk-sagemaker-space, path: SpaceSettings.RemoteAccess, normalize: typed}
       SpaceSettings.SpaceManagedResources:
-        model: {include: false}
-        display: {show: false, name: SpaceSettings.SpaceManagedResources}
+        model: {include: true}
+        display: {show: true, name: SpaceSettings.SpaceManagedResources}
         access: [write-only]
         aws: {getter: sdk-sagemaker-space, path: SpaceSettings.SpaceManagedResources, normalize: typed}
       SpaceSettings.SpaceStorageSettings.EbsStorageSettings.EbsVolumeSizeInGb:
@@ -945,8 +945,8 @@ resourceTypes:
   SageMaker.UserProfile:
     properties:
       DomainId:
-        model: {include: false}
-        display: {show: false, name: DomainId}
+        model: {include: true}
+        display: {show: true, name: DomainId}
         access: [create-only]
         aws: {getter: provider-sagemaker-userprofile, path: DomainId, normalize: typed}
       SingleSignOnUserIdentifier:
@@ -970,8 +970,8 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-sagemaker-userprofile, path: 'Tags[].Value', normalize: typed}
       UserProfileName:
-        model: {include: false}
-        display: {show: false, name: UserProfileName}
+        model: {include: true}
+        display: {show: true, name: UserProfileName}
         access: [create-only]
         aws: {getter: provider-sagemaker-userprofile, path: UserProfileName, normalize: typed}
       UserSettings.AutoMountHomeEFS:

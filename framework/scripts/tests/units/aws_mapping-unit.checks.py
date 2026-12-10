@@ -687,7 +687,7 @@ def check_v3_registry():
     for values, expected in [
         (
             baseline_properties,
-            "d545c046d9a88a39bb10d298230964c469156e5280be0436e7e6be0fcec066d2",
+            "01a3b7300911b4d806e68fc6befcb74d6a0a0f38d9c1f0ed4f46c47dd4826960",
         ),
         (
             definitions,
