@@ -457,6 +457,24 @@ def test_ssm_document_unordered_provider_arrays():
     assert compare(first, [{"Name": "one"}], rule).equal is False
 
 
+@pytest.mark.parametrize(
+    "kind,path,first,second",
+    [
+        ("RAM.ResourceShare", "Principals", "111122223333", "444455556666"),
+        (
+            "NetworkFirewall.ContainerAssociation",
+            "ContainerMonitoringConfigurations",
+            {"ClusterArn": "cluster-a"},
+            {"ClusterArn": "cluster-b"},
+        ),
+    ],
+)
+def test_ram_and_network_firewall_membership_arrays(kind, path, first, second):
+    rule = REGISTRY.require_comparison_property(kind, path)
+    assert compare([first, second], [second, first], rule, whole=True).equal is True
+    assert compare([first, second], [second], rule, whole=True).equal is False
+
+
 def test_rulebook_complete_static_coverage():
     catalog, catalogs = DesignSchemaCatalog(ROOT), catalogs_for(ROOT)
     kinds = {
@@ -494,7 +512,7 @@ def test_rulebook_complete_static_coverage():
                 assert rule.whole in {"ORDERED", "UNORDERED", "KEYED"}, (kind, path)
         # Reading the schema here is test-time evidence, never a runtime prerequisite.
         assert catalog.cloudformation_type(kind).startswith("AWS::")
-    assert len(kinds) == 189 and len({k.split(".")[0] for k in kinds}) == 46
+    assert len(kinds) == 200 and len({k.split(".")[0] for k in kinds}) == 47
     assert not set(COMPARISON_RULES) - kinds
     assert REGISTRY.comparison_contract("QuickSight.Group").imported_arn is not None
     assert not (ROOT / "framework/scripts/comparison/services").exists()

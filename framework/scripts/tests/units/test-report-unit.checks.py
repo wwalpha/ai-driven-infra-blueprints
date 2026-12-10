@@ -20,6 +20,10 @@ from test_report.parser import parse
 from test_report.report import collect
 from utils import file_operations
 
+if not __debug__:
+    raise SystemExit("Focused checks require assertions; run without -O")
+
+
 _GENERATED = datetime(2026, 12, 3, tzinfo=timezone.utc)
 
 

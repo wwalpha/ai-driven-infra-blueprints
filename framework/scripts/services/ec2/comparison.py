@@ -616,6 +616,7 @@ RULES = {
     "EC2.Subnet": properties(
         resource=ResourceContract(name_tag=True),
         objects="""
+            BlockPublicAccessStates
             PrivateDnsNameOptionsOnLaunch
             Tags[]
         """,
@@ -624,6 +625,7 @@ RULES = {
         """,
         scalars="""
             AvailabilityZone
+            BlockPublicAccessStates.InternetGatewayBlockMode
             CidrBlock
             MapPublicIpOnLaunch
             PrivateDnsNameOptionsOnLaunch.EnableResourceNameDnsAAAARecord

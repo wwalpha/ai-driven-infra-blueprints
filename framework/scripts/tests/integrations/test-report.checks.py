@@ -13,6 +13,9 @@ from openpyxl import load_workbook
 from support.it_case_receipt import it_case
 from support.test_report_fixtures import write_log
 
+if not __debug__:
+    raise SystemExit("Focused checks require assertions; run without -O")
+
 
 @it_case
 def check_export_groups_current_results_and_history():

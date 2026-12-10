@@ -6,7 +6,6 @@ import os
 import sys
 from functools import partial
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -33,6 +32,7 @@ from support.model_design_fixtures import collapsed_json
 from support.model_reference_fixtures import project as reference_project
 from support.model_reference_fixtures import reference
 from support.model_reference_fixtures import save as save_reference
+from support.model_sources import fixture_source_operation
 from sync_runtime import generate_views
 from utils.aws_mappings import mapping_alias
 from utils.cloudformation.format import decode_file as decode
@@ -346,7 +346,7 @@ def check_pending_intrinsic_generation(tmp_path, expression):
         context = SourceWriteContext._authorized(
             root,
             reads,
-            SimpleNamespace(action="edit"),
+            fixture_source_operation(scope.path, "edit"),
             lambda changes: None,
             frozenset({scope.path}),
         )

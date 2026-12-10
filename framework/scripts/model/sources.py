@@ -952,7 +952,13 @@ def candidate_sources(
     }, after
 
 
-def candidate_source_sets(root, directory, baselines, *, reads=None):
+def candidate_source_sets(
+    root: Path,
+    directory: str | Path,
+    baselines: Collection[ModelSnapshot],
+    *,
+    reads: ReadContext | None = None,
+) -> dict[Path, dict[Path, str | None]]:
     """Read the complete properties files for exactly the selected services."""
     directory = Path(directory).absolute()
     if ".." in directory.parts or directory.is_symlink():

@@ -1,9 +1,12 @@
 indexed-difference:
   display:
     b478fc422d8e825b3721:
-    - iac: ActionB
+    - iac: 欠落
       model: ActionA
       path: Permissions[0].Actions[0]
+    - iac: ActionB
+      model: 欠落
+      path: Permissions[0].Actions[IaC:0]
   records:
   - actual:
     - Actions:

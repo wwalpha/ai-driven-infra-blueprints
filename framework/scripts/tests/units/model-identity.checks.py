@@ -186,7 +186,7 @@ def check_allocate_cli():
             run(*select, directory=link, error="unsafe Model source path")
             entrance.unlink()
             entrance.symlink_to(scope.path)
-            run(*select, "--write-candidate", error="unsafe Model source path")
+            run(*select, "--write-candidate", error="unsafe Model path")
             entrance.unlink()
 
         candidate_values = {

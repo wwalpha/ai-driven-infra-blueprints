@@ -64,6 +64,7 @@ EXPECTED = {
         "Logs.LogGroup.ResourcePolicyDocument": "statement",
         "Logs.ResourcePolicy.PolicyDocument": "statement",
         "Organizations.Policy.Content": "settings",
+        "RAM.Permission.PolicyTemplate": "settings",
         "S3.BucketPolicy.PolicyDocument": "statement",
         "SNS.Subscription.DeliveryPolicy": "settings",
         "SNS.Subscription.FilterPolicy": "settings",
@@ -111,7 +112,7 @@ def check_values():
             actual = dict(actual)
         actual = json.loads(json.dumps(actual, sort_keys=True))
         assert actual == expected, name
-    assert len(REGISTRY.design_tables["POLICY_FORMATS"]) == 32
+    assert len(REGISTRY.design_tables["POLICY_FORMATS"]) == 33
     assert list(REGISTRY.design_tables["POLICY_FORMATS"]) == sorted(
         REGISTRY.design_tables["POLICY_FORMATS"],
         key=lambda key: (

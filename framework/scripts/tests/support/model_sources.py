@@ -13,6 +13,12 @@ from model.core import properties
 from model.format import FORMAT, INDEX, split
 from model.sources import load_model, model_parts, scope_for
 from sync_files import save_files
+from task_contract_core import ModelOperation
+
+
+def fixture_source_operation(path, action):
+    scope = scope_for(path)
+    return ModelOperation(action, (scope.environment, scope.target, scope.service))
 
 
 def declare_outputs(root, outputs):

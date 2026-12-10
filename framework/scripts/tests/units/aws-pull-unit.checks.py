@@ -20,6 +20,7 @@ from model.pull_observed import proposed_values
 from model.pull_review import MARKER, build, verify
 from model.sources import SourceWriteContext, raw_model
 from support.import_model_fixtures import resource_values
+from support.model_sources import fixture_source_operation
 from support.producer_identifier_reference_fixtures import setup, write_model
 from support.pytest_cli import run
 from support.repository_fixtures import git
@@ -252,7 +253,7 @@ def check_real_sources_and_shared_change_validation(tmp_path, mutation):
         context = SourceWriteContext._authorized(
             root,
             inputs,
-            SimpleNamespace(action="edit"),
+            fixture_source_operation(path, "edit"),
             lambda changes: None,
             frozenset({path}),
         )

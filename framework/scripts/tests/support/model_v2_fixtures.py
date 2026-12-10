@@ -216,7 +216,10 @@ def source_context(scope, *, imported=False):
     context = SourceWriteContext._authorized(
         scope.root,
         inputs,
-        SimpleNamespace(action="model-delete"),
+        SimpleNamespace(
+            action="model-delete",
+            scopes=frozenset({(scope.environment, scope.target, scope.service)}),
+        ),
         lambda changes: None,
         frozenset(model.files),
     )

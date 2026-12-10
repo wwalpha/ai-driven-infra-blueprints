@@ -1,8 +1,13 @@
 """Static NetworkFirewall comparison methods; container rules include their recursive contents."""
 
-from comparison.methods import properties
+from comparison.methods import UNORDERED, properties
 
 RULES = {
+    "NetworkFirewall.ContainerAssociation": properties(
+        scalars="ContainerAssociationName Type Description Tags[].Key Tags[].Value",
+        objects="Tags[]",
+        tags="Tags",
+    ),
     "NetworkFirewall.Firewall": properties(
         objects="""
             AvailabilityZoneMappings[]
@@ -181,4 +186,28 @@ RULES = {
             Tags
         """,
     ),
+    "NetworkFirewall.TLSInspectionConfiguration": properties(
+        scalars="TLSInspectionConfigurationName Description Tags[].Key Tags[].Value",
+        objects="TLSInspectionConfiguration Tags[]",
+        tags="Tags",
+    ),
+    "NetworkFirewall.VpcEndpointAssociation": properties(
+        scalars="""
+            FirewallArn VpcId Description
+            SubnetMapping.IPAddressType SubnetMapping.SubnetId
+            Tags[].Key Tags[].Value
+        """,
+        objects="SubnetMapping Tags[]",
+        tags="Tags",
+    ),
 }
+
+RULES["NetworkFirewall.ContainerAssociation"][
+    "ContainerMonitoringConfigurations"
+] = UNORDERED
+RULES["NetworkFirewall.ContainerAssociation"][
+    "ContainerMonitoringConfigurations[].AttributeFilters"
+] = UNORDERED
+RULES["NetworkFirewall.TLSInspectionConfiguration"][
+    "TLSInspectionConfiguration.ServerCertificateConfigurations[].ServerCertificates"
+] = UNORDERED

@@ -97,28 +97,14 @@ quicksight-actions-duplicate:
     stack: producer
 quicksight-actions-order:
   records:
-  - actual:
-    - Actions:
-      - quicksight:PassDataSource
-      - quicksight:DescribeDataSource
-      Principal: arn:aws:quicksight:ap-northeast-1:210987654321:group/default/analysts
-    category: difference
-    desired:
-    - Actions:
-      - quicksight:DescribeDataSource
-      - quicksight:PassDataSource
-      Principal:
-        $attribute: Arn
-        $resource:
-        - quicksight
-        - '001'
+  - actual: null
+    category: matched
+    desired: null
     iac:
       path: synthetic.yaml
     model: null
-    model_sources:
-    - null
     property: QuickSight.DataSource.Permissions
-    reason: value mismatch
+    reason: reference expression equivalent
     reference_diagnostics:
     - allowed_forms:
       - Arn

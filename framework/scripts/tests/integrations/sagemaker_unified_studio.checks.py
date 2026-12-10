@@ -31,6 +31,10 @@ from validation import change
 
 from model import dependency_index, load_model, publish_candidates, sources
 
+if not __debug__:
+    raise SystemExit("Focused checks require assertions; run without -O")
+
+
 TARGET = "dev/123456789012"
 ACCOUNT = "123456789012"
 REGION = "ap-northeast-1"
@@ -521,7 +525,7 @@ def check_unified_studio_flow():
             assert {item["category"] for item in records} == {"matched", "excluded"}, (
                 records
             )
-            check_aws_values(target, confirmed=confirmed)
+            assert_aws_values(target, confirmed=confirmed)
         document = template()
         document["Resources"]["Grant"]["Properties"]["Detail"][
             "CreateProjectFromProjectProfile"
@@ -534,7 +538,7 @@ def check_unified_studio_flow():
         )
 
 
-def check_aws_values(target, *, confirmed):
+def assert_aws_values(target, *, confirmed):
     aws = module("model/adapters/aws.py", "model.adapters.aws")
     context = aws.Context(
         target,

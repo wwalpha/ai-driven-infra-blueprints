@@ -388,7 +388,10 @@ def _edited_snapshot(before, context, reads):
     return after
 
 
-def publish_candidates(candidates, context):
+def publish_candidates(
+    candidates: Mapping[Path, Mapping[Path, str | None]],
+    context: _dependency_model_sources.SourceWriteContext,
+) -> tuple[Path, ...]:
     """Validate the exact ordinary edit set together, then save it as one transaction."""
     if (
         not isinstance(context, _dependency_model_sources.SourceWriteContext)

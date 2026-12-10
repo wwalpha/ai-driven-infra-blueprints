@@ -4,7 +4,6 @@ import json
 import sys
 from contextlib import closing
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -24,6 +23,7 @@ from model.validations.naming import (
 from services.iam.design import check_iam_role_suffix as suffix_errors
 from support.import_model_fixtures import resource_values, service_values
 from support.issues_scan_fixtures import fixture, review_for, task
+from support.model_sources import fixture_source_operation
 from support.producer_identifier_reference_fixtures import setup, write_model
 from support.pytest_cli import run
 
@@ -108,7 +108,7 @@ def check_save(project_workspace, case):
         context = sources.SourceWriteContext._authorized(
             root,
             reads,
-            SimpleNamespace(action="edit"),
+            fixture_source_operation(path, "edit"),
             lambda changes: None,
             frozenset({path}),
         )

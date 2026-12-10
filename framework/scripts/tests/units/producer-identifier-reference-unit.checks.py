@@ -3,7 +3,6 @@
 
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import TestCase
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -19,6 +18,7 @@ from model.sources import Scope, SourceWriteContext
 from model.validations.full_inputs import check_model_inputs as model_findings
 from model.validations.json_settings import validate_json_settings
 from support.model_design_fixtures import collapsed_json
+from support.model_sources import fixture_source_operation
 from support.producer_identifier_reference_fixtures import (
     FileReads,
     Path,
@@ -161,7 +161,7 @@ def check_json_boundaries(tmp_path):
         context = SourceWriteContext._authorized(
             tmp_path,
             reads,
-            SimpleNamespace(action=action),
+            fixture_source_operation(path, action),
             lambda changes: None,
             frozenset({path}),
         )

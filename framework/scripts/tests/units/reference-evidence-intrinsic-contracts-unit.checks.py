@@ -334,7 +334,9 @@ def test_quicksight_case_faults(data_regression, tmp_path, case_id):
     case_id = "quicksight-" + case_id
     result = _execute_quicksight_principal(load_case("reference_evidence", case_id))
     result["records"][0]["category"] = (
-        "difference" if case_id == "quicksight-sub" else "matched"
+        "difference"
+        if case_id in {"quicksight-sub", "quicksight-actions-order"}
+        else "matched"
     )
     target = tmp_path / "expected.yml"
     target.write_text(expected_text("reference_evidence", case_id), encoding="utf-8")

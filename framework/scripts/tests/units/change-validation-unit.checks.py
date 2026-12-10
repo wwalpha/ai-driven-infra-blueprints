@@ -27,6 +27,7 @@ from model.render import generate_files
 from model.validations.json_settings import validate_json_settings
 from support.import_model_fixtures import service_values
 from support.model_reference_fixtures import FRAMEWORK, pipeline, project, save
+from support.model_sources import fixture_source_operation
 from support.producer_identifier_reference_fixtures import resource, setup, write_model
 from support.pytest_cli import run
 from sync_files import save_files
@@ -316,7 +317,7 @@ def check_prepare_save_change_validation(project_workspace, action, case, error)
         context = sources.SourceWriteContext._authorized(
             root,
             reads,
-            SimpleNamespace(action=action),
+            fixture_source_operation(path, action),
             lambda changes: None,
             frozenset({path}),
         )
@@ -398,7 +399,7 @@ def check_prepare_save_resource_contracts(project_workspace, action, case):
         context = sources.SourceWriteContext._authorized(
             root,
             reads,
-            SimpleNamespace(action=action),
+            fixture_source_operation(path, action),
             lambda changes: None,
             frozenset({path}),
         )
@@ -1436,7 +1437,7 @@ def check_pending_artifact_does_not_gate_model_save(project_workspace):
         context = sources.SourceWriteContext._authorized(
             root,
             inputs,
-            SimpleNamespace(action="edit"),
+            fixture_source_operation(path, "edit"),
             require_test_candidate,
             frozenset({path}),
         )
@@ -1534,7 +1535,7 @@ def check_save_preparation_uses_change_validation(
         context = sources.SourceWriteContext._authorized(
             root,
             inputs,
-            SimpleNamespace(action=action),
+            fixture_source_operation(path, action),
             require_test_candidate,
             frozenset({path}),
         )
@@ -2134,7 +2135,7 @@ def check_broken_unrelated_model_save(project_workspace, defect, index_state):
         context = sources.SourceWriteContext._authorized(
             root,
             GenerationInputs(root, task_file=name),
-            SimpleNamespace(action="edit"),
+            fixture_source_operation(path, "edit"),
             require_test_candidate,
             frozenset({path}),
         )
