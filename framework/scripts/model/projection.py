@@ -3,11 +3,9 @@
 import copy
 import json
 import re
-from contextlib import contextmanager
-from contextvars import ContextVar
 from functools import partial
 from pathlib import Path
-from types import MappingProxyType, SimpleNamespace
+from types import SimpleNamespace
 
 import design.array_display as _imports_array_display
 import json_intrinsics as _imports_json_intrinsics
@@ -18,6 +16,7 @@ from contracts.model import (
     REFERENCE_UNRESOLVED,
     RESOURCE_LOGICAL_ID_KEY,
     RESOURCE_TYPE_KEY,
+    row_resource,
 )
 from contracts.repository import DESIGNS_DIRECTORY, PROJECT_FILENAME
 from contracts.target import AWS_ACCOUNT_ID_KEY
@@ -26,7 +25,13 @@ from services.reference_engine import REFERENCES
 from services.registry import REGISTRY
 from services.route53.display import ALIAS_ZONE_PROPERTY, endpoint_dns_operand
 from utils.aws_catalogs import catalog_outputs as catalog_outputs
-from utils.input_cache import input_is_file, input_text, memo_table, memoized
+from utils.input_cache import (
+    input_is_file,
+    input_scope,
+    input_text,
+    memo_table,
+    memoized,
+)
 
 import model.environment_values as environment_values
 import model.identity as _dependency_model_identity
@@ -41,8 +46,10 @@ from model.core import (
     entries,
     literal,
     require_reference_diagnostics,
+    resource_row_entries,
     validate_bucket_reference,
 )
+from model.core import resource_row_scope as resource_row_scope
 from model.format import JSON_LINK as JSON_LINK
 from model.format import REFERENCE_NAME_SUFFIXES as REFERENCE_NAME_SUFFIXES
 from model.format import RESOURCE_LINK as RESOURCE_LINK
@@ -196,54 +203,12 @@ def observed_value(row_id, row, observed, outputs):
     return value
 
 
-_resource_row_cache = ContextVar("resource_row_cache", default=None)
-
-
-@contextmanager
-def resource_row_scope():
-    """Reuse parsed rows only within one generation, including nested invocations."""
-    token = _resource_row_cache.set({})
-    try:
-        yield
-    finally:
-        _resource_row_cache.reset(token)
-
-
-def _resource_row_entries(values, identity=None):
-    cache = _resource_row_cache.get()
-    if cache is None:
-        cache = memo_table()
-    if cache is None or not isinstance(values, SnapshotValues):
-        rows = entries(values, "desired.row.")
-        return (
-            rows
-            if identity is None
-            else tuple(
-                (rid, row) for rid, row in rows if rid.startswith(identity + "-")
-            )
-        )
-    key = (_resource_row_entries, id(values))
-    if key not in cache:
-        cache[key] = (
-            values,
-            tuple(
-                (identity, MappingProxyType(row))
-                for identity, row in entries(values, "desired.row.")
-            ),
-        )
-        groups = {}
-        for rid, row in cache[key][1]:
-            groups.setdefault(rid.rpartition("-")[0], []).append((rid, row))
-        cache[key] = (*cache[key], groups)
-    return cache[key][1] if identity is None else cache[key][2].get(identity, ())
-
-
 def resource_rows(
     values: dict[str, str], identity: str, kind: str, root: Path
 ) -> list[list[str]]:
     outputs = catalog_outputs(root, kind)
     rows = []
-    for row_id, row in _resource_row_entries(values, identity):
+    for row_id, row in resource_row_entries(values, identity, legacy_prefix=True):
         if (
             set(row) - {"property", "value", "comment", "document", "valueShape"}
             or not {"property", "value", "comment"} <= row.keys()
@@ -297,6 +262,7 @@ def resource_display_rows(
     return rows
 
 
+@input_scope
 def reference_display(
     values, path, root, *, reference_values=None, resolver=None, warnings=None
 ):
@@ -311,6 +277,9 @@ def reference_display(
     )
     scope = scope_for(model_path)
     result = dict(values)
+    context_source = values if reference_values is None else reference_values
+    if not isinstance(context_source, SnapshotValues):
+        context_source = SnapshotValues(context_source)
     resolver = resolver or reference_resolver(
         values if reference_values is None else reference_values, scope, root
     )
@@ -331,7 +300,7 @@ def reference_display(
                 ),
                 model_key=key,
                 context=reference_context_for(
-                    reference_values if reference_values is not None else values,
+                    context_source,
                     key.split(".")[2],
                     rows[key.split(".")[2]],
                     raw,
@@ -640,13 +609,10 @@ def receiver_configuration(prop):
 
 
 def configuration_contexts(values, number, root, configuration):
-    rows = [
-        (rid, row)
-        for rid, row in entries(values, "desired.row.")
-        if rid.rpartition("-")[0] == number
-    ]
     return configuration.collect(
-        rows, root, index_rows=_imports_array_display.indexed_rows
+        resource_row_entries(values, number),
+        root,
+        index_rows=_imports_array_display.indexed_rows,
     )
 
 
@@ -658,21 +624,15 @@ def reference_context_for(
     context = None
     if configuration is not None and not isinstance(value, list):
         if configuration_contexts_by_row is None:
-            number = row_id.rpartition("-")[0]
+            number = row_resource(row_id)
             configuration_contexts_by_row = configuration_contexts(
                 values, number, root, configuration
             )
         context = configuration_contexts_by_row.get(row_id, {})
     if context is None:
         kind = ".".join(row["property"].split(".")[:2])
-        number = row_id.rpartition("-")[0]
         contexts = REFERENCES.collect_row_contexts(
-            kind,
-            [
-                (rid, item)
-                for rid, item in _resource_row_entries(values)
-                if rid.rpartition("-")[0] == number
-            ],
+            kind, resource_row_entries(values, row_resource(row_id))
         )
         prop = row["property"].removeprefix(kind + ".")
         context = contexts.get(
@@ -706,6 +666,7 @@ def _resolved_intrinsic_warning(document, warning, resolutions):
     return not evaluation_warnings and not list(_pending_document_values(result))
 
 
+@input_scope
 def validate_json_documents(
     values,
     model_path,
@@ -729,6 +690,8 @@ def validate_json_documents(
     resolver = None
     diagnostics = []
     context_source = values if context_values is None else context_values
+    if not isinstance(context_source, SnapshotValues):
+        context_source = SnapshotValues(context_source)
     configuration_by_resource = {}
     for row_id, row in entries(values, "desired.row."):
         if not {"property", "value"} <= row.keys():

@@ -17,6 +17,7 @@ from contextlib import redirect_stderr
 from unittest.mock import Mock, patch
 
 import import_guard
+import model.core as model_core
 import model.validations.naming as _model_validation_naming
 import pytest
 import sync_progress as progress
@@ -1082,7 +1083,7 @@ def check_resource_row_reuse_and_edits():
     with (
         input_context(),
         patch.object(projection, "catalog_outputs", return_value=set()),
-        patch.object(projection, "entries", wraps=projection.entries) as parse,
+        patch.object(model_core, "entries", wraps=model_core.entries) as parse,
     ):
         with projection.resource_row_scope():
             assert parse.call_count == 0  # Lazy, even for an empty generation.
@@ -1121,7 +1122,7 @@ def check_resource_row_reuse_and_edits():
             assert rows() == []
             before = parse.call_count
             assert rows() == [] and parse.call_count == before + 1
-        assert projection._resource_row_cache.get() is None
+        assert model_core._resource_row_cache.get() is None
         with projection.resource_row_scope():
             before = parse.call_count
             assert rows(fixed)[0][2] == "first"
@@ -1170,19 +1171,19 @@ def check_resource_row_legacy_and_invalid_entries():
 
 
 def _callback_check_resource_row_scope_restoration_fail(outer, /, _):
-    assert projection._resource_row_cache.get() is not outer
+    assert model_core._resource_row_cache.get() is not outer
     raise RuntimeError("generation failed")
 
 
 def check_resource_row_scope_restoration():
-    assert projection._resource_row_cache.get() is None
+    assert model_core._resource_row_cache.get() is None
     with projection.resource_row_scope():
-        outer = projection._resource_row_cache.get()
+        outer = model_core._resource_row_cache.get()
         with pytest.raises(RuntimeError, match="generation failed"):
             with projection.resource_row_scope():
-                assert projection._resource_row_cache.get() is not outer
+                assert model_core._resource_row_cache.get() is not outer
                 raise RuntimeError("generation failed")
-        assert projection._resource_row_cache.get() is outer
+        assert model_core._resource_row_cache.get() is outer
         fail = _bind_framework_callback(
             _callback_check_resource_row_scope_restoration_fail, outer
         )
@@ -1197,7 +1198,7 @@ def check_resource_row_scope_restoration():
                 [],
                 definitions_root=Path("/definitions"),
             )
-        assert projection._resource_row_cache.get() is outer
+        assert model_core._resource_row_cache.get() is outer
         with patch.object(sync_runtime, "total"):
             assert (
                 sync_runtime.generate_views(
@@ -1209,8 +1210,8 @@ def check_resource_row_scope_restoration():
                 )
                 == {}
             )
-        assert projection._resource_row_cache.get() is outer
-    assert projection._resource_row_cache.get() is None
+        assert model_core._resource_row_cache.get() is outer
+    assert model_core._resource_row_cache.get() is None
 
 
 def check_generate_views_missing_authoritative_json(tmp_path, shared_framework):

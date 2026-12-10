@@ -34,8 +34,8 @@ from model.core import (
     ModelNeedsFixError,
     ReferenceDiagnosticError,
     ReferenceResolutionError,
-    entries,
     literal,
+    resource_row_entries,
 )
 
 POLICY_FORMATS = REGISTRY.design_tables.get("POLICY_FORMATS", {})
@@ -181,11 +181,7 @@ class ProducerValues:
             resolver,
         )
         self.kind = resource[RESOURCE_TYPE_KEY]
-        self.rows = [
-            (rid, row)
-            for rid, row in entries(snapshot.authoritative, "desired.row.")
-            if rid.rpartition("-")[0] == number
-        ]
+        self.rows = resource_row_entries(snapshot.authoritative, number)
         self.schema = resolver.catalog.schema(self.kind)
         self.pending_fields = set()
         self.environment_pending_fields = set()

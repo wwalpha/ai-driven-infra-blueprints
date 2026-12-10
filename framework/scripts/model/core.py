@@ -3,7 +3,12 @@
 import json
 import re
 import sys
+from bisect import bisect_left
+from contextlib import contextmanager
+from contextvars import ContextVar
+from operator import itemgetter
 from pathlib import Path
+from types import MappingProxyType
 
 from contracts.model import (
     CFN_LOGICAL_ID_KEY,
@@ -561,18 +566,67 @@ def validate_authority(values):
         stack_model(values)
 
 
+_resource_row_cache = ContextVar("resource_row_cache", default=None)
+
+
+@contextmanager
+def resource_row_scope():
+    """Reuse indexed rows within one generation, including nested invocations."""
+    token = _resource_row_cache.set({})
+    try:
+        yield
+    finally:
+        _resource_row_cache.reset(token)
+
+
+def _resource_row_memo(values):
+    if not isinstance(values, SnapshotValues):
+        return None
+    memo = _resource_row_cache.get()
+    return memo_table() if memo is None else memo
+
+
+def _group_resource_rows(values):
+    groups = {}
+    for rid, row in entries(values, "desired.row."):
+        groups.setdefault(row_resource(rid), []).append((rid, MappingProxyType(row)))
+    return {number: tuple(rows) for number, rows in groups.items()}
+
+
+def _resource_row_groups(values, memo):
+    if memo is None:
+        return _group_resource_rows(values)
+    key = (_resource_row_groups, id(values))
+    if key not in memo:
+        memo[key] = (values, _group_resource_rows(values))
+    return memo[key][1]
+
+
+def resource_row_entries(values, number, *, legacy_prefix=False):
+    """Read one Resource's rows without imposing ownership validation."""
+    memo = _resource_row_memo(values)
+    if legacy_prefix and memo is None:
+        # Uncached display reads also accept legacy nested Row prefixes.
+        rows = entries(values, "desired.row.")
+        first = bisect_left(rows, number + "-", key=itemgetter(0))
+        last = bisect_left(rows, number + ".", key=itemgetter(0))
+        return tuple(rows[first:last])
+    return _resource_row_groups(values, memo).get(number, ())
+
+
 def resource_row_index(
     values: dict[str, str],
 ) -> dict[str, list[tuple[str, dict[str, str]]]]:
-    """Group rows by their fixed Resource number; reject orphan rows."""
+    """Return independent rows in Resource order after validating all owners."""
     resources = dict(entries(values, "desired.resource."))
-    index = {identity: [] for identity in resources}
-    for rid, row in entries(values, "desired.row."):
-        owner = row_resource(rid)
+    groups = _resource_row_groups(values, _resource_row_memo(values))
+    for owner, rows in groups.items():
         if owner not in resources:
-            raise InputValidationError(f"orphan desired row: {rid}")
-        index[owner].append((rid, row))
-    return index
+            raise InputValidationError(f"orphan desired row: {rows[0][0]}")
+    return {
+        number: [(rid, dict(row)) for rid, row in groups.get(number, ())]
+        for number in resources
+    }
 
 
 COUNTERS = "desired.service.identity.lastAllocated"

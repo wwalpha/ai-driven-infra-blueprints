@@ -1065,9 +1065,10 @@ def raw_model(
                 raise ValueError("ambiguous raw Model key: " + record.key)
             values[record.key] = record.value
             locations[record.key] = (path, record.line)
+    values = SnapshotValues(values)
     result = base._replace(
-        authoritative=MappingProxyType(values),
-        values=MappingProxyType(values),
+        authoritative=values,
+        values=values,
         documents=MappingProxyType(documents),
         locations=MappingProxyType(locations),
         parts=parts,

@@ -22,7 +22,6 @@ import model.core as _imports_model_core
 import model.identity as _imports_model_identity
 import model.importing.approval as _imports_model_importing_approval
 import model.operations as _imports_model_operations
-import model.projection as projection
 import model.references as _imports_model_references
 import model.render as _imports_model_render
 import pytest
@@ -34,6 +33,9 @@ from model.adapters.task import (
 from model.core import (
     SnapshotValues,
     entries,
+    resource_row_entries,
+    resource_row_index,
+    resource_row_scope,
     validate_authority,
     validate_runtime_keys,
 )
@@ -1219,6 +1221,9 @@ class CountedSnapshot(SnapshotValues):
 
 def check_snapshot_row_index_and_mutable_entries():
     values = {
+        "desired.resource.002.resourceType": "S3.Bucket",
+        "desired.resource.001.resourceType": "S3.Bucket",
+        "desired.row.001-002.property": "S3.Bucket.BucketName",
         "desired.row.001-001.property": "S3.Bucket.BucketName",
         "desired.row.001-001.value": "`before`",
         "desired.row.001-001.comment": "fixture",
@@ -1232,13 +1237,16 @@ def check_snapshot_row_index_and_mutable_entries():
     assert fixed["desired.row.001-001.value"] == "`before`"
     with (
         input_context(),
-        projection.resource_row_scope(),
-        mock_patch.object(projection, "entries", wraps=entries) as parse_rows,
+        resource_row_scope(),
+        mock_patch.object(
+            _imports_model_core, "_group_resource_rows",
+            wraps=_imports_model_core._group_resource_rows,
+        ) as build,
     ):
-        first = projection._resource_row_entries(fixed)
+        first = resource_row_entries(fixed, "001")
         for _ in range(100):
-            assert projection._resource_row_entries(fixed) is first
-        assert parse_rows.call_count == 1
+            assert resource_row_entries(fixed, "001") is first
+        assert build.call_count == 1
         with pytest.raises(TypeError):
             first[0][1]["value"] = "contaminated"
         for _ in range(100):
@@ -1247,21 +1255,35 @@ def check_snapshot_row_index_and_mutable_entries():
         returned = entries(fixed, "desired.row.")
         returned[0][1]["value"] = "contaminated"
         assert entries(fixed, "desired.row.")[0][1]["value"] == "`before`"
+        index = resource_row_index(fixed)
+        assert list(index) == ["001", "002"] and index["002"] == []
+        assert [rid for rid, _ in index["001"]] == ["001-001", "001-002"]
+        index["001"][0][1]["value"] = "caller edit"
+        assert resource_row_entries(fixed, "001")[0][1]["value"] == "`before`"
+        assert build.call_count == 1
         values["desired.row.001-001.value"] = "`after`"
         updated = SnapshotValues(values)
-        assert projection._resource_row_entries(updated)[0][1]["value"] == "`after`"
-        assert projection._resource_row_entries(fixed)[0][1]["value"] == "`before`"
-        assert parse_rows.call_count == 2
+        assert resource_row_entries(updated, "001")[0][1]["value"] == "`after`"
+        assert resource_row_entries(fixed, "001")[0][1]["value"] == "`before`"
+        assert build.call_count == 2
         assert entries(values, "desired.row.")[0][1]["value"] == "`after`"
         values["desired.row.001-001.value"] = "`mutated`"
         assert entries(values, "desired.row.")[0][1]["value"] == "`mutated`"
-        assert projection._resource_row_entries(values)[0][1]["value"] == "`mutated`"
+        assert resource_row_entries(values, "001")[0][1]["value"] == "`mutated`"
+        values["desired.row.999-001.value"] = "draft"
+        candidate = SnapshotValues(values)
+        assert resource_row_entries(candidate, "999")[0][1]["value"] == "draft"
+        with pytest.raises(ValueError, match="orphan desired row: 999-001"):
+            resource_row_index(candidate)
     with (
         input_context(),
-        mock_patch.object(projection, "entries", wraps=entries) as parse_rows,
+        mock_patch.object(
+            _imports_model_core, "_group_resource_rows",
+            wraps=_imports_model_core._group_resource_rows,
+        ) as build,
     ):
-        projection._resource_row_entries(fixed)
-        assert parse_rows.call_count == 1
+        resource_row_entries(fixed, "001")
+        assert build.call_count == 1
 
 
 def _fail_model_write(source, original, path, *args, **kwargs):

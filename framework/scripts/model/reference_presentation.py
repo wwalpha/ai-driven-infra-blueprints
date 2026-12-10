@@ -12,6 +12,7 @@ from contracts.repository import DESIGNS_DIRECTORY
 from design import reference_labels
 from services.reference_engine import REFERENCES
 from services.registry import REGISTRY
+from utils.input_cache import input_scope
 
 import model.files as files
 import model.identity as identity
@@ -19,7 +20,7 @@ import model.projection as projection
 import model.references as references
 import model.render as render
 import model.sources as sources
-from model.core import LINK, literal
+from model.core import LINK, SnapshotValues, literal
 from model.reference_nodes import (
     context_at,
     nodes,
@@ -69,6 +70,7 @@ def input_strings(value):
 class Presentation:
     """Carry typed positions through existing, lossless service display transforms."""
 
+    @input_scope
     def __init__(self, values, path, root, *, reference_values=None):
         self.values, self.root = values, root
         self.scope = sources.scope_for(
@@ -79,8 +81,11 @@ class Presentation:
         self.resolver = projection.reference_resolver(
             values if reference_values is None else reference_values, self.scope, root
         )
+        context_source = (
+            values if isinstance(values, SnapshotValues) else SnapshotValues(values)
+        )
         self.references = {}
-        for rows in files.resource_row_index(values).values():
+        for rows in files.resource_row_index(context_source).values():
             for rid, row in rows:
                 prop = row["property"]
                 rules = REGISTRY.presentation(
@@ -94,15 +99,16 @@ class Presentation:
                     )
                     if not structured:
                         continue
+                    context = projection.reference_context_for(
+                        context_source, rid, row, raw, "", root
+                    )
                     resolutions, diagnostics = projection.document_references(
                         raw,
                         resolver=self.resolver,
                         scope=self.scope,
                         property_name=prop,
                         model_key=f"desired.row.{rid}.{field}",
-                        context=projection.reference_context_for(
-                            values, rid, row, raw, "", root
-                        ),
+                        context=context,
                     )
                     row_nodes = list(nodes(raw, errors=[]))
                     if rules is not None:
@@ -120,14 +126,7 @@ class Presentation:
                                 position=position,
                                 field=receiving_property(prop, node.pointer),
                                 property_name=prop,
-                                context=context_at(
-                                    raw,
-                                    prop,
-                                    node.pointer,
-                                    projection.reference_context_for(
-                                        values, rid, row, raw, "", root
-                                    ),
-                                ),
+                                context=context_at(raw, prop, node.pointer, context),
                                 result=result,
                             ),
                         )
