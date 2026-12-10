@@ -720,6 +720,11 @@ resourceTypes:
         display: {show: false, name: DomainSettings.UnifiedStudioSettings.StudioWebPortalAccess}
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: DomainSettings.UnifiedStudioSettings.StudioWebPortalAccess, normalize: typed}
+      HomeEfsFileSystemCreation:
+        model: {include: true}
+        display: {show: true, name: HomeEfsFileSystemCreation}
+        access: [read-write]
+        aws: {getter: provider-sagemaker-domain, path: HomeEfsFileSystemCreation, normalize: typed}
       KmsKeyId:
         model: {include: false}
         display: {show: false, name: KmsKeyId}

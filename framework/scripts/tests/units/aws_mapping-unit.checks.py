@@ -232,6 +232,19 @@ def check_v3_registry():
     }
     assert sum(map(len, tgw_properties.values())) == 18
     baseline_properties = deepcopy(properties)
+    home_efs = baseline_properties["sagemaker"]["SageMaker.Domain"].pop(
+        "HomeEfsFileSystemCreation"
+    )
+    assert home_efs == {
+        "model": {"include": True},
+        "display": {"show": True, "name": "HomeEfsFileSystemCreation"},
+        "access": ["read-write"],
+        "aws": {
+            "getter": "provider-sagemaker-domain",
+            "path": "HomeEfsFileSystemCreation",
+            "normalize": "typed",
+        },
+    }
     trigger = baseline_properties["glue"].pop("Glue.Trigger")
     trigger_getter = definitions["glue"].pop("provider-glue-trigger")
     assert trigger_getter["identifier"] == ["/properties/Name"]
