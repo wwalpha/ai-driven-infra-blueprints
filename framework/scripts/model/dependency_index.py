@@ -1,6 +1,7 @@
 """Derived ownership/reference metadata, maintained by atomic Model publication."""
 
 from contextlib import nullcontext
+from types import MappingProxyType
 
 from contracts.model import CFN_LOGICAL_ID_KEY, RESOURCE_LOGICAL_ID_KEY
 from utils.input_cache import read_only_inputs
@@ -33,6 +34,22 @@ def inventory(root, environment=None, directory=None):
     return result
 
 
+def _model_entrance(path):
+    parts = path.split("/", 4)
+    if len(parts) == 4:
+        return path
+    if len(parts) == 5:
+        return "/".join(parts[:4]) + ".properties"
+    return None
+
+
+def _files_by_model(files):
+    result = {}
+    for path in files:
+        result.setdefault(_model_entrance(path), set()).add(path)
+    return result
+
+
 def record(path, reads, *, quality=True):
     snapshot = sources.raw_model(path, reads)
     return snapshot_record(snapshot, quality=quality)
@@ -50,9 +67,9 @@ def reference_metadata(snapshot, *, strict=False):
     if cache_key in cache:
         return cache[cache_key][1]
     links, logical, errors = metadata_rules.extract(snapshot, strict=strict)
-    for key, diagnostics in (
-        (metadata or {}).get("recovery_errors", {}).get(snapshot.scope.path, {}).items()
-    ):
+    recovery_key = snapshot.scope, id(snapshot.authoritative)
+    recovery = (metadata or {}).get("recovery_errors", {}).get(recovery_key, {})
+    for key, diagnostics in recovery.items():
         errors.setdefault(key, []).extend(diagnostics)
     result = links, logical, errors
     cache[cache_key] = snapshot.authoritative, result
@@ -178,7 +195,10 @@ def validate(root, index):
         ):
             raise ValueError("invalid Model dependency index file revision")
         sources.source_scope(root, root / path)
-    entrances = {p for p in index["files"] if len(p.split("/")) == 4}
+    files_by_model = _files_by_model(index["files"])
+    entrances = {
+        entrance for entrance, files in files_by_model.items() if entrance in files
+    }
     if set(index["models"]) != entrances or any(
         not isinstance(entry, dict)
         or set(entry) != {"files", "owners", "logical", "links", "typed", "errors"}
@@ -190,12 +210,7 @@ def validate(root, index):
             if key != "errors"
         )
         or not valid_reference_errors(entry.get("errors"))
-        or set(entry["files"])
-        != {
-            p
-            for p in index["files"]
-            if p == entrance or p.startswith(entrance.removesuffix(".properties") + "/")
-        }
+        or set(entry["files"]) != files_by_model[entrance]
         for entrance, entry in index["models"].items()
     ):
         raise ValueError("Model dependency index has inconsistent source membership")
@@ -303,6 +318,9 @@ def owners(root, environment, directory, identities):
 
 
 def logical_models(root, environment, directory, logical, *, index=None):
+    if isinstance(index, _ChangeInventory):
+        paths = index.producers.get((environment, directory, logical), ())
+        return [sources.scope_for(root / path) for path in paths]
     prefix = f"model/{environment}/{directory}/"
     return [
         sources.scope_for(root / path)
@@ -335,8 +353,9 @@ def change_snapshot(path, reads, metadata=None):
             {(scope.environment, scope.target, scope.service)}
         ):
             import_scope.require_readable(scope.root, path)
-            if path in (metadata or {}).get("snapshots", {}):
-                return metadata["snapshots"][path]
+            override = change_scope.candidate_snapshots(scope.root, reads).get(path)
+            if override is not None:
+                return override
             key = (
                 path,
                 getattr(reads, "cache_identity", reads),
@@ -349,7 +368,8 @@ def change_snapshot(path, reads, metadata=None):
                     base = sources.edit_base(path, reads)
                     snapshots[key], errors = metadata_rules.recover(base)
                     if metadata is not None:
-                        metadata.setdefault("recovery_errors", {})[path] = errors
+                        recovery_key = scope, id(snapshots[key].authoritative)
+                        metadata.setdefault("recovery_errors", {})[recovery_key] = errors
     except ValueError as error:
         raise ValueError(f"cannot read reference metadata: {path}: {error}") from error
     return snapshots[key]
@@ -357,13 +377,52 @@ def change_snapshot(path, reads, metadata=None):
 
 def check_change_inventory(root, changed, *, reads=None):
     """Refresh only missing/stale reference metadata in this immutable read scope."""
-    metadata = change_scope.metadata()
     reads = reads or sources._invocation_reads(root)
-    key = (
+    index = _change_inventory(root, reads, changed)
+    metadata = change_scope.metadata()
+    if metadata is not None:
+        metadata["reference_errors"] = MappingProxyType(index.reference_errors)
+    return index
+
+
+def change_logical_models(root, environment, directory, logical, reads):
+    index = _change_inventory(root, reads, change_scope.inventory_changes(root, reads))
+    return logical_models(root, environment, directory, logical, index=index)
+
+
+class _ChangeInventory(dict):
+    """Version 3 data with lookup tables owned by the same transient inventory."""
+
+    def __init__(self, files, overrides):
+        super().__init__(version=3, files=files, models={})
+        self.producers = {}
+        self.reference_errors = {}
+        # Retain the immutable inputs used by identity-based cache keys.
+        self.overrides = tuple(overrides.values())
+
+    def add_model(self, relative, scope, entry):
+        self["models"][relative] = entry
+        self.reference_errors[scope.path] = entry["errors"]
+        for logical in dict.fromkeys(entry["logical"]):
+            key = scope.environment, scope.target, logical
+            self.producers.setdefault(key, []).append(relative)
+
+
+def _change_inventory(root, reads, changed):
+    metadata = change_scope.metadata()
+    primary = change_scope.index_root(root)
+    overrides = change_scope.candidate_snapshots(root, reads)
+    source_key = (
         root,
-        getattr(reads, "cache_identity", reads),
+        primary,
+        change_scope.read_identity(reads),
+        getattr(reads, "reference_revision", None),
         import_scope.read_context(root),
+    )
+    key = (
+        *source_key,
         frozenset(changed),
+        frozenset((p, id(snapshot)) for p, snapshot in overrides.items()),
     )
     shared = read_only_inputs() and isinstance(reads, sources.FileReads)
     indexes = (
@@ -374,62 +433,68 @@ def check_change_inventory(root, changed, *, reads=None):
         else {}
     )
     with reads.lock if shared else nullcontext():
-        if key in indexes:
-            index = indexes[key]
-            if metadata is not None:
-                metadata.setdefault("reference_errors", {}).update(
-                    {
-                        root / path: entry["errors"]
-                        for path, entry in index["models"].items()
-                    }
+        if key not in indexes:
+            inventory_key = "files", *source_key
+            if inventory_key not in indexes:
+                previous = (
+                    read_sealed(primary, location(primary))
+                    if location(primary).is_file()
+                    else {"version": 3, "files": {}, "models": {}}
                 )
-            return index
-        primary = change_scope.index_root(root)
-        previous = (
-            read_sealed(primary, location(primary))
-            if location(primary).is_file()
-            else {"version": 3, "files": {}, "models": {}}
+                validate(primary, previous)
+                current = inventory(root)
+                indexes[inventory_key] = previous, current, _files_by_model(current)
+            previous, current, files_by_model = indexes[inventory_key]
+            indexes[key] = _build_change_inventory(
+                root, reads, changed, previous, current, files_by_model, overrides
+            )
+        return indexes[key]
+
+
+def _candidate_entrances(root, reads):
+    selected = set()
+    while isinstance(reads, sources.CandidateReads):
+        selected.update(
+            _model_entrance(path.relative_to(root).as_posix())
+            for path in reads.changes
+            if path.is_relative_to(root / "model") and path.suffix == ".properties"
         )
-        validate(primary, previous)
-        inventory_key = "files", *key[:3]
-        if inventory_key not in indexes:
-            indexes[inventory_key] = inventory(root)
-        current = indexes[inventory_key]
-        # Register membership with the same input recorder used by publication.
-        paths = sources.model_paths(root, read_context=reads)
-        index = {"version": 3, "files": current, "models": {}}
-        for path in paths:
-            relative = path.relative_to(root).as_posix()
-            scope = sources.scope_for(path)
-            entry = previous["models"].get(relative)
-            files = {
-                p
-                for p in current
-                if p == relative
-                or p.startswith(relative.removesuffix(".properties") + "/")
-            }
-            if (
-                entry is None
-                or (scope.environment, scope.target, scope.service) in changed
-                or files != set(entry["files"])
-                or any(current[p] != previous["files"].get(p) for p in files)
-            ):
-                snapshot = change_snapshot(path, reads, metadata)
-                entry = snapshot_record(snapshot, quality=False)
-            if metadata is not None:
-                metadata.setdefault("reference_errors", {})[path] = entry["errors"]
-            index["models"][relative] = entry
-        indexes[key] = index
-        return index
+        reads = reads.before
+    return selected
+
+
+def _build_change_inventory(
+    root, reads, changed, previous, current, files_by_model, overrides
+):
+    index = _ChangeInventory(current, overrides)
+    candidates = _candidate_entrances(root, reads)
+    # Register membership with the same input recorder used by publication.
+    for path in sources.model_paths(root, read_context=reads):
+        relative = path.relative_to(root).as_posix()
+        scope = sources.scope_for(path)
+        entry = previous["models"].get(relative)
+        files = files_by_model.get(relative, set())
+        if (
+            entry is None
+            or path in overrides
+            or relative in candidates
+            or (scope.environment, scope.target, scope.service) in changed
+            or files != set(entry["files"])
+            or any(current[p] != previous["files"].get(p) for p in files)
+        ):
+            entry = snapshot_record(change_snapshot(path, reads), quality=False)
+        index.add_model(relative, scope, entry)
+    return index
 
 
 def change_consumers(root, scopes, identifiers, changed, *, reads=None):
+    reads = reads or sources._invocation_reads(root)
     metadata = change_scope.metadata()
     metadata = metadata if metadata is not None else {}
     with change_scope.change_reads(root, reads, metadata=metadata):
         index = check_change_inventory(root, changed, reads=reads)
     selected = set(consumers(root, scopes, identifiers, index=index))
-    for path, fields in metadata.get("reference_errors", {}).items():
+    for path, fields in index.reference_errors.items():
         scope = sources.scope_for(path)
         if any(
             metadata_rules.possible(error, scope, scopes, identifiers)

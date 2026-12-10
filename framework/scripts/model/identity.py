@@ -169,8 +169,10 @@ class Resolver:
             {},
             {},
         )
-        self.overrides = dict((change_plan.metadata() or {}).get("snapshots", {}))
-        self.overrides.update(change_plan.inputs_for(root)[2])
+        self.overrides = dict(change_plan.candidate_snapshots(root, self.reads))
+        _, selected_reads, models = change_plan.inputs_for(root)
+        if change_plan.read_identity(selected_reads) is change_plan.read_identity(self.reads):
+            self.overrides.update(models)
         self.models.update(self.overrides)
         self.reference_revision = getattr(self.reads, "reference_revision", None)
         self.logical_indexes = {}
@@ -206,21 +208,21 @@ class Resolver:
         key = (scope.environment, scope.target, logical_id)
         if key not in self.logical_indexes:
             index = {}
+            session = sources.session_reads(self.root)
+            changing = change_plan.active()
             scopes = {
                 producer.path: producer
                 for producer in (
-                    sources.session_reads(self.root).logical_models(scope, logical_id)
-                    if sources.session_reads(self.root) is not None
-                    else dependency_index.logical_models(
+                    session.logical_models(scope, logical_id)
+                    if session is not None
+                    else dependency_index.change_logical_models(
                         self.root,
                         scope.environment,
                         scope.target,
                         logical_id,
-                        index=dependency_index.check_change_inventory(
-                            self.root, set(), reads=self.reads
-                        ),
+                        self.reads,
                     )
-                    if change_plan.active()
+                    if changing
                     else sources.list_models(scope, self.reads)
                 )
             }
@@ -235,6 +237,7 @@ class Resolver:
                 }
             )
             for producer in scopes.values():
+                producer_index = producer.path, changing
                 if (
                     producer.service == "cloudformation-stacks"
                     or producer.path not in self.models
@@ -247,33 +250,34 @@ class Resolver:
                             producer.path
                         ):
                             raw = sources.raw_model(producer, self.reads)
-                        if not resource_groups(raw.authoritative).get(logical_id):
+                        groups = resource_groups(raw.authoritative)
+                        if not groups.get(logical_id):
                             continue
-                        with _imports_model_importing_scope.reference_reader(
-                            producer.path
-                        ):
-                            self.models[producer.path] = (
-                                dependency_index.change_snapshot(
-                                    producer.path, self.reads
+                        if changing:
+                            self.models[producer.path] = raw
+                            self.indexes[producer_index] = groups
+                        else:
+                            with _imports_model_importing_scope.reference_reader(
+                                producer.path
+                            ):
+                                self.models[producer.path] = sources._source_snapshot(
+                                    producer, self.reads
                                 )
-                                if change_plan.active()
-                                else sources._source_snapshot(producer, self.reads)
-                            )
                     snapshot = self.models[producer.path]
                     if snapshot is None:
                         raise FrameworkUnsupportedError(
                             "producer Model is unreadable", targetLogicalId=logical_id
                         )
-                    if change_plan.active():
-                        resources = resource_groups(snapshot.authoritative).get(
-                            logical_id, ()
+                    if producer_index not in self.indexes:
+                        self.indexes[producer_index] = (
+                            resource_groups(snapshot.authoritative)
+                            if changing
+                            else resource_index(snapshot.authoritative)
                         )
+                    found = self.indexes[producer_index].get(logical_id)
+                    if changing:
+                        resources = found or ()
                     else:
-                        if producer.path not in self.indexes:
-                            self.indexes[producer.path] = resource_index(
-                                snapshot.authoritative
-                            )
-                        found = self.indexes[producer.path].get(logical_id)
                         resources = (found,) if found else ()
                 except ModelNeedsFixError as error:
                     error.diagnostic.update(

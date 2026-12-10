@@ -18,6 +18,7 @@ from design import layout, policy_tables
 from generation_inputs import GenerationInputs
 from model.core import SnapshotValues
 from model.format import serialize
+from model.identity import Resolver
 from model.importing import scope as permissions
 from support.fixture_cases import load_case
 from support.model_sources import write_model
@@ -523,15 +524,16 @@ def check_workers_share_inventory_and_retain_diagnostics(tmp_path):
 
 def check_inventory_distinguishes_changed_sets_and_candidates(tmp_path):
     path, values = model_input(tmp_path)
+    dependency_index.rebuild(tmp_path)
+    added = path.with_name("replacement.properties")
     metadata = {}
     changed = {("dev", "team", "logs")}
+    replacement_values = serialize(
+        dict(values, **{"desired.resource.001.logicalId": "Logs_LogGroup_002"})
+    )
     candidate = sources.CandidateReads(
         sources.FileReads(),
-        {
-            path: serialize(
-                dict(values, **{"desired.resource.001.logicalId": "Logs_LogGroup_002"})
-            ),
-        },
+        {path: None, added: replacement_values},
     )
     with (
         input_context(fresh=True, read_only=True),
@@ -543,10 +545,38 @@ def check_inventory_distinguishes_changed_sets_and_candidates(tmp_path):
             tmp_path, changed, reads=candidate
         )
         assert forced == original and forced is not original
-        assert replacement["models"][path.relative_to(tmp_path).as_posix()][
+        assert path.relative_to(tmp_path).as_posix() not in replacement["models"]
+        assert replacement["models"][added.relative_to(tmp_path).as_posix()][
             "logical"
         ] == ["Logs_LogGroup_002"]
+        stage = tmp_path / "stage"
+        assert dependency_index.logical_models(
+            stage, "dev", "team", "Logs_LogGroup_002", index=replacement,
+        ) == [sources.scope_for(stage / added.relative_to(tmp_path))]
+        edited = sources.CandidateReads(candidate.before, {path: replacement_values})
+        edited_index = dependency_index.check_change_inventory(tmp_path, set(), reads=edited)
+        assert edited_index["models"][path.relative_to(tmp_path).as_posix()]["logical"] == [
+            "Logs_LogGroup_002"
+        ]
         assert dependency_index.check_change_inventory(tmp_path, set()) is original
+        with (
+            change_scope.change_reads(tmp_path, candidate, metadata=metadata),
+            patch.object(
+                dependency_index, "check_change_inventory",
+                wraps=dependency_index.check_change_inventory,
+            ) as check,
+            patch.object(
+                dependency_index, "_build_change_inventory",
+                wraps=dependency_index._build_change_inventory,
+            ) as build,
+        ):
+            lookup = Resolver(tmp_path, candidate)
+            scope = sources.scope_for(path)
+            assert lookup.resolve_logical("Logs_LogGroup_002", scope)[0].scope.path == added
+            with pytest.raises(ValueError, match="logicalId is absent"):
+                lookup.resolve_logical("Logs_LogGroup_001", scope)
+            assert build.call_count == 1
+            check.assert_not_called()
 
 
 def check_worker_forks_share_snapshots_and_keep_private_tables(tmp_path):

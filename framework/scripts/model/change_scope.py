@@ -52,3 +52,21 @@ def inputs_for(root):
 
 def metadata():
     return _metadata.get()
+
+
+def read_identity(reads):
+    return getattr(reads, "cache_identity", reads)
+
+
+def candidate_snapshots(root, reads):
+    selected = inputs_for(root)[1]
+    if selected is not None and read_identity(selected) is read_identity(reads):
+        return (metadata() or {}).get("snapshots", {})
+    return {}
+
+
+def inventory_changes(root, reads):
+    selection = (metadata() or {}).get("inventory_selection")
+    if selection is not None and selection[:2] == (root, read_identity(reads)):
+        return selection[2]
+    return frozenset()

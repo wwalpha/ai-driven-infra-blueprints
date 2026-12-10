@@ -22,7 +22,7 @@ import model.impact_changes as impact_changes
 import model.projection as _model_validation_projection
 import model.references as references
 from model import dependency_index, environment_values, reference_metadata, sources
-from model.change_scope import change_reads
+from model.change_scope import change_reads, read_identity
 from model.core import resource_groups
 from model.core import structural_entries as entries
 from model.format import KEY, owner, parse
@@ -455,6 +455,9 @@ def assemble(root, changed, before, reads, *, context=False):
 def collect_contracts(root, plan):
     """Share affected incoming-reference selection between Task and prepared saves."""
     reads = plan.reads
+    plan.metadata["inventory_selection"] = (
+        root, read_identity(reads), frozenset(plan.changes)
+    )
     # No reference discovery for comment-only changes.
     semantic = {
         identity: change

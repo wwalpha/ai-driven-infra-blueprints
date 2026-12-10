@@ -3,12 +3,14 @@
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import pytest
 from model.change_scope import change_reads
+from model.format import split
 from model.reference_metadata import candidates, possible, recover
 from support.producer_identifier_reference_fixtures import resource, setup, write_model
 from support.pytest_cli import run
@@ -128,6 +130,36 @@ def check_missing_part_keeps_unknown_references(project_workspace):
         {"other/team/logs"},
         {("other", "team", "Logs_LogGroup_001")},
     )
+
+
+def check_index_membership_groups_parts_once(project_workspace):
+    root = project_workspace
+    setup(root, ["s3", "s3-other"], ["S3.Bucket"])
+    path = root / "model/preview/team/s3.properties"
+    peer = path.with_name("s3-other.properties")
+    values = resource("001", "S3.Bucket", "bucket", [("BucketName", "fixture")])
+    outputs = split(path, values, limit=4)
+    for file, text in outputs.items():
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8")
+    write_model(peer, values)
+    saved = dependency_index.rebuild(root)
+    with (
+        change_reads(root, sources.FileReads()),
+        patch.object(
+            dependency_index, "_model_entrance", wraps=dependency_index._model_entrance
+        ) as owner,
+    ):
+        index = dependency_index.check_change_inventory(root, set())
+        assert index["models"] == saved
+        assert owner.call_count == 2 * len(index["files"])
+        relative = path.relative_to(root).as_posix()
+        assert set(index["models"][relative]["files"]) == {
+            file.relative_to(root).as_posix() for file in outputs
+        }
+        index["models"][relative]["files"].append(peer.relative_to(root).as_posix())
+        with pytest.raises(ValueError, match="inconsistent source membership"):
+            dependency_index.validate(root, index)
 
 
 @pytest.mark.parametrize("old_version", [1, 2])
