@@ -48,6 +48,116 @@ resourceTypes:
         display: {show: true, name: DeliveryStreamType}
         access: [create-only]
         aws: {getter: base, path: DeliveryStreamType, normalize: typed}
+      HttpEndpointDestinationConfiguration.BufferingHints:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.BufferingHints}
+        access: [read-write]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.BufferingHints, normalize: typed}
+      HttpEndpointDestinationConfiguration.CloudWatchLoggingOptions:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.CloudWatchLoggingOptions}
+        access: [read-write]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.CloudWatchLoggingOptions, normalize: typed}
+      HttpEndpointDestinationConfiguration.EndpointConfiguration.Name:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.EndpointConfiguration.Name}
+        access: [read-write]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.EndpointConfiguration.Name, normalize: typed}
+      HttpEndpointDestinationConfiguration.EndpointConfiguration.Url:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.EndpointConfiguration.Url}
+        access: [read-write]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.EndpointConfiguration.Url, normalize: typed}
+      HttpEndpointDestinationConfiguration.ProcessingConfiguration.Enabled:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.ProcessingConfiguration.Enabled}
+        access: [write-only]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.ProcessingConfiguration.Enabled, normalize: typed}
+      HttpEndpointDestinationConfiguration.ProcessingConfiguration.Processors:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.ProcessingConfiguration.Processors}
+        access: [write-only]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.ProcessingConfiguration.Processors, normalize: typed}
+      HttpEndpointDestinationConfiguration.RequestConfiguration.ContentEncoding:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.RequestConfiguration.ContentEncoding}
+        access: [read-write]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.RequestConfiguration.ContentEncoding, normalize: typed}
+      HttpEndpointDestinationConfiguration.RetryOptions:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.RetryOptions}
+        access: [read-write]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.RetryOptions, normalize: typed}
+      HttpEndpointDestinationConfiguration.RoleARN:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.RoleARN}
+        access: [read-write]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.RoleARN, normalize: arn}
+      HttpEndpointDestinationConfiguration.S3BackupMode:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.S3BackupMode}
+        access: [read-write]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.S3BackupMode, normalize: typed}
+      HttpEndpointDestinationConfiguration.S3Configuration.BucketARN:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.S3Configuration.BucketARN}
+        access: [read-write]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.S3Configuration.BucketARN, normalize: arn}
+      HttpEndpointDestinationConfiguration.S3Configuration.BufferingHints:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.S3Configuration.BufferingHints}
+        access: [read-write]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.S3Configuration.BufferingHints, normalize: typed}
+      HttpEndpointDestinationConfiguration.S3Configuration.CloudWatchLoggingOptions:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.S3Configuration.CloudWatchLoggingOptions}
+        access: [read-write]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.S3Configuration.CloudWatchLoggingOptions, normalize: typed}
+      HttpEndpointDestinationConfiguration.S3Configuration.CompressionFormat:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.S3Configuration.CompressionFormat}
+        access: [read-write]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.S3Configuration.CompressionFormat, normalize: typed}
+      HttpEndpointDestinationConfiguration.S3Configuration.EncryptionConfiguration.KMSEncryptionConfig.AWSKMSKeyARN:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.S3Configuration.EncryptionConfiguration.KMSEncryptionConfig.AWSKMSKeyARN}
+        access: [write-only]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.S3Configuration.EncryptionConfiguration.KMSEncryptionConfig.AWSKMSKeyARN, normalize: arn}
+      HttpEndpointDestinationConfiguration.S3Configuration.EncryptionConfiguration.NoEncryptionConfig:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.S3Configuration.EncryptionConfiguration.NoEncryptionConfig}
+        access: [read-write]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.S3Configuration.EncryptionConfiguration.NoEncryptionConfig, normalize: typed}
+      HttpEndpointDestinationConfiguration.S3Configuration.ErrorOutputPrefix:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.S3Configuration.ErrorOutputPrefix}
+        access: [read-write]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.S3Configuration.ErrorOutputPrefix, normalize: typed}
+      HttpEndpointDestinationConfiguration.S3Configuration.Prefix:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.S3Configuration.Prefix}
+        access: [read-write]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.S3Configuration.Prefix, normalize: typed}
+      HttpEndpointDestinationConfiguration.S3Configuration.RoleARN:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.S3Configuration.RoleARN}
+        access: [read-write]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.S3Configuration.RoleARN, normalize: arn}
+      HttpEndpointDestinationConfiguration.SecretsManagerConfiguration.Enabled:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.SecretsManagerConfiguration.Enabled}
+        access: [write-only]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.SecretsManagerConfiguration.Enabled, normalize: typed}
+      HttpEndpointDestinationConfiguration.SecretsManagerConfiguration.RoleARN:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.SecretsManagerConfiguration.RoleARN}
+        access: [write-only]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.SecretsManagerConfiguration.RoleARN, normalize: arn}
+      HttpEndpointDestinationConfiguration.SecretsManagerConfiguration.SecretARN:
+        model: {include: true}
+        display: {show: true, name: HttpEndpointDestinationConfiguration.SecretsManagerConfiguration.SecretARN}
+        access: [write-only]
+        aws: {getter: destination, path: HttpEndpointDestinationConfiguration.SecretsManagerConfiguration.SecretARN, normalize: arn}
       S3DestinationConfiguration.BucketARN:
         model: {include: true}
         display: {show: true, name: S3DestinationConfiguration.BucketARN}

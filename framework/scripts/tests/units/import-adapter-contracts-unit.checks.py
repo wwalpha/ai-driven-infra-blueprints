@@ -500,7 +500,7 @@ def test_model_invalid_fixture_is_validation_error(monkeypatch):
         (
             "data-firehose",
             "KinesisFirehose.DeliveryStream",
-            {"base": 3, "destination": 10},
+            {"base": 3, "destination": 32},
         ),
         ("glue", "Glue.Job", {"base": 18}),
         ("glue", "Glue.SecurityConfiguration", {"base": 5}),

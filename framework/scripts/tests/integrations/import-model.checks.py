@@ -33,6 +33,7 @@ from model.importing.scope import read_context
 from model.operations import operation_values
 from model.render import resource_table_lines
 from model.sources import json_text, load_model
+from services.kinesis_firehose.aws_contracts import http_fixture
 from support.import_model_fixtures import (
     ACCOUNT,
     SUBNETS,
@@ -665,6 +666,81 @@ def check_generic_acquisition_roundtrip(tmp_path):
         and source_files(root) == before
         and len(cli.calls) == count
     )
+
+
+def test_firehose_http_import_review_and_display(tmp_path):
+    root = tmp_path / "case"
+    service, kind = "data-firehose", "KinesisFirehose.DeliveryStream"
+    path = fixture(root, service, focused=True)
+    original = path.read_bytes()
+    cli = aws(service)
+    backup = {
+        "BucketARN": "arn:aws:s3:::fixture-failed-records",
+        "RoleARN": f"arn:aws:iam::{ACCOUNT}:role/fixture-firehose",
+        "Prefix": "",
+    }
+    http = http_fixture(backup)
+    http["EndpointConfiguration"]["AccessKey"] = "synthetic-private-access-key"
+    http["RequestConfiguration"]["CommonAttributes"] = [
+        {"AttributeName": "Authorization", "AttributeValue": "synthetic-private-header"}
+    ]
+    details = cli.responses["firehose", "describe-delivery-stream"][
+        "DeliveryStreamDescription"
+    ]
+    details["Destinations"] = [
+        {"DestinationId": "destination-1", "HttpEndpointDestinationDescription": http}
+    ]
+    acquired = m.acquire(
+        root, "dev", service, TARGET, cli_runner=cli, resource_types=[kind]
+    )
+    assert acquired["status"] == "acquired", acquired["inventory"]
+    assert acquired["inventory"][kind]["status"] == "complete"
+    prefix = kind + ".HttpEndpointDestinationConfiguration."
+    captures = acquired["records"][0]["properties"]
+    assert (
+        captures[kind + ".S3DestinationConfiguration.BucketARN"]["status"] == "missing"
+    )
+    assert (
+        captures[prefix + "S3Configuration.BucketARN"]["value"] == backup["BucketARN"]
+    )
+    assert captures[prefix + "CloudWatchLoggingOptions"]["value"] == {"Enabled": False}
+    assert "synthetic-private" not in Path(acquired["evidence"]).read_text()
+
+    values = dict(load_model(path).authoritative)
+    for index, (prop, capture) in enumerate(
+        (
+            (prop, capture)
+            for prop, capture in captures.items()
+            if capture["status"] == "captured" and prop != kind + ".DeliveryStreamName"
+        ),
+        2,
+    ):
+        row = f"desired.row.001-{index:03d}."
+        values[row + "property"] = prop
+        values[row + "value"] = m.model_literal(capture["value"])
+        values[row + "comment"] = "合成テストの取得設定"
+    stage(
+        root,
+        acquired,
+        {path.relative_to(root).as_posix(): serialize(values)},
+        [correspondence(acquired, "fixture", "001", "refresh")],
+    )
+    with pytest.raises(ValueError, match="publication requires review.json"):
+        m.publish_acquisition(root, "dev", service, acquired["evidence"], TARGET)
+    assert path.read_bytes() == original
+    reviewed = review_fixture(root, acquired, service)
+    assert "synthetic-private" not in json_text(reviewed["review"])
+    count = len(cli.calls)
+    # This synthetic publication represents Human consent to the unchanged Review.
+    result = m.publish_acquisition(root, "dev", service, acquired["evidence"], TARGET)
+    assert result["status"] == "complete" and len(cli.calls) == count
+    model = path.read_text()
+    rendered = (root / "docs/designs/dev" / TARGET / (service + ".md")).read_text()
+    assert prefix + "S3Configuration.BucketARN" in model
+    assert (
+        "https://example.invalid/ingest" in rendered and backup["BucketARN"] in rendered
+    )
+    assert "synthetic-private" not in model + rendered
 
 
 class Route53Cli(CloudControlCli):

@@ -5,6 +5,19 @@ from comparison.methods import properties
 RULES = {
     "KinesisFirehose.DeliveryStream": properties(
         objects="""
+            HttpEndpointDestinationConfiguration
+            HttpEndpointDestinationConfiguration.BufferingHints
+            HttpEndpointDestinationConfiguration.CloudWatchLoggingOptions
+            HttpEndpointDestinationConfiguration.EndpointConfiguration
+            HttpEndpointDestinationConfiguration.ProcessingConfiguration
+            HttpEndpointDestinationConfiguration.RequestConfiguration
+            HttpEndpointDestinationConfiguration.RetryOptions
+            HttpEndpointDestinationConfiguration.S3Configuration
+            HttpEndpointDestinationConfiguration.S3Configuration.BufferingHints
+            HttpEndpointDestinationConfiguration.S3Configuration.CloudWatchLoggingOptions
+            HttpEndpointDestinationConfiguration.S3Configuration.EncryptionConfiguration
+            HttpEndpointDestinationConfiguration.S3Configuration.EncryptionConfiguration.KMSEncryptionConfig
+            HttpEndpointDestinationConfiguration.SecretsManagerConfiguration
             DeliveryStreamEncryptionConfigurationInput
             S3DestinationConfiguration
             S3DestinationConfiguration.BufferingHints
@@ -14,6 +27,22 @@ RULES = {
             Tags[]
         """,
         scalars="""
+            HttpEndpointDestinationConfiguration.EndpointConfiguration.Name
+            HttpEndpointDestinationConfiguration.EndpointConfiguration.Url
+            HttpEndpointDestinationConfiguration.ProcessingConfiguration.Enabled
+            HttpEndpointDestinationConfiguration.RequestConfiguration.ContentEncoding
+            HttpEndpointDestinationConfiguration.RoleARN
+            HttpEndpointDestinationConfiguration.S3BackupMode
+            HttpEndpointDestinationConfiguration.S3Configuration.BucketARN
+            HttpEndpointDestinationConfiguration.S3Configuration.CompressionFormat
+            HttpEndpointDestinationConfiguration.S3Configuration.EncryptionConfiguration.KMSEncryptionConfig.AWSKMSKeyARN
+            HttpEndpointDestinationConfiguration.S3Configuration.EncryptionConfiguration.NoEncryptionConfig
+            HttpEndpointDestinationConfiguration.S3Configuration.ErrorOutputPrefix
+            HttpEndpointDestinationConfiguration.S3Configuration.Prefix
+            HttpEndpointDestinationConfiguration.S3Configuration.RoleARN
+            HttpEndpointDestinationConfiguration.SecretsManagerConfiguration.Enabled
+            HttpEndpointDestinationConfiguration.SecretsManagerConfiguration.RoleARN
+            HttpEndpointDestinationConfiguration.SecretsManagerConfiguration.SecretARN
             DeliveryStreamEncryptionConfigurationInput.KeyARN
             DeliveryStreamEncryptionConfigurationInput.KeyType
             DeliveryStreamName
@@ -33,6 +62,7 @@ RULES = {
             Tags[].Key
             Tags[].Value
         """,
+        ordered="HttpEndpointDestinationConfiguration.ProcessingConfiguration.Processors",
         tags="""
             Tags
         """,

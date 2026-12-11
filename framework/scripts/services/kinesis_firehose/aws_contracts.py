@@ -14,6 +14,41 @@ from model.importing.adapter_contract_cases.core import (
 )
 from model.importing.adapter_contract_cases.fake_sdk import DirectCalls
 
+from .aws import HTTP, HTTP_CONFIGURATION
+
+
+def http_fixture(backup):
+    role = backup["RoleARN"]
+    return {
+        "EndpointConfiguration": {
+            "Name": "fixture",
+            "Url": "https://example.invalid/ingest",
+        },
+        "BufferingHints": {"IntervalInSeconds": 60, "SizeInMBs": 1},
+        "CloudWatchLoggingOptions": {"Enabled": False},
+        "ProcessingConfiguration": {
+            "Enabled": True,
+            "Processors": [{"Type": "AppendDelimiterToRecord", "Parameters": []}],
+        },
+        "RequestConfiguration": {"ContentEncoding": "GZIP"},
+        "RetryOptions": {"DurationInSeconds": 0},
+        "RoleARN": role,
+        "S3BackupMode": "FailedDataOnly",
+        "S3DestinationDescription": backup
+        | {
+            "EncryptionConfiguration": {
+                "KMSEncryptionConfig": {
+                    "AWSKMSKeyARN": "arn:aws:kms:ap-northeast-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+                }
+            }
+        },
+        "SecretsManagerConfiguration": {
+            "Enabled": True,
+            "RoleARN": role,
+            "SecretARN": "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:fixture-AbCdEf",
+        },
+    }
+
 
 class FirehoseCalls(DirectCalls):
     mode = "normal"
@@ -46,20 +81,40 @@ class FirehoseCalls(DirectCalls):
         ):
             raise ValueError("Firehose name or continuation differs")
         result = deepcopy(self.payload)
-        if self.mode in {"legacy", "extended-with-legacy", "http-backup"}:
+        if self.mode in {"legacy", "extended-with-legacy"}:
             dest = result["Destinations"][0]
             body = dest.pop("ExtendedS3DestinationDescription")
             legacy = dict(body)
             legacy.pop("ErrorOutputPrefix")
-            if self.mode == "http-backup":
-                dest["HttpEndpointDestinationDescription"] = {
-                    "S3BackupMode": "FailedDataOnly",
-                    "S3DestinationDescription": legacy,
+            dest["S3DestinationDescription"] = legacy
+            if self.mode == "extended-with-legacy":
+                dest["ExtendedS3DestinationDescription"] = body
+        elif self.mode in {
+            "http",
+            "http-unencrypted",
+            "http-no-endpoint",
+            "http-no-backup",
+            "http-unsafe-url",
+            "unsupported",
+        }:
+            dest = result["Destinations"][0]
+            backup = dest.pop("ExtendedS3DestinationDescription")
+            if self.mode == "unsupported":
+                dest["SplunkDestinationDescription"] = {
+                    "S3DestinationDescription": backup
                 }
-            else:
-                dest["S3DestinationDescription"] = legacy
-                if self.mode == "extended-with-legacy":
-                    dest["ExtendedS3DestinationDescription"] = body
+                return {"DeliveryStreamDescription": result}
+            settings = dest[HTTP] = http_fixture(backup)
+            if self.mode == "http-unencrypted":
+                settings["S3DestinationDescription"] = backup
+                settings["SecretsManagerConfiguration"] = {"Enabled": False}
+                settings["EndpointConfiguration"].pop("Name")
+            elif self.mode == "http-no-endpoint":
+                settings.pop("EndpointConfiguration")
+            elif self.mode == "http-no-backup":
+                settings.pop("S3DestinationDescription")
+            elif self.mode == "http-unsafe-url":
+                settings["EndpointConfiguration"]["Url"] += "?api-key=fixture-secret"
         elif self.mode in {
             "missing-bucket",
             "missing-role",
@@ -92,16 +147,27 @@ class FirehoseCalls(DirectCalls):
 
 def check_destination_captures(ctx, fake, record, properties):
     failures = {
-        "http-backup": "UnsupportedDestinationType",
+        "unsupported": "UnsupportedDestinationType",
+        "http-no-endpoint": "InvalidDestinationResponse",
+        "http-no-backup": "InvalidDestinationResponse",
+        "http-unsafe-url": "InvalidDestinationResponse",
         "missing-bucket": "InvalidDestinationResponse",
         "missing-role": "InvalidDestinationResponse",
         "invalid-s3": "InvalidDestinationResponse",
         "invalid-logging": "InvalidDestinationResponse",
     }
-    for mode in ("legacy", "extended-with-legacy", *failures):
+    for mode in (
+        "legacy",
+        "extended-with-legacy",
+        "http",
+        "http-unencrypted",
+        *failures,
+    ):
         fake.mode = mode
         clear_fetch(ctx)
-        captured = cli.normalize_records(ctx, "data-firehose", [record])[0]["properties"]
+        captured = cli.normalize_records(ctx, "data-firehose", [record])[0][
+            "properties"
+        ]
         if mode in failures:
             expected = {
                 "status": "unavailable",
@@ -112,6 +178,33 @@ def check_destination_captures(ctx, fake, record, properties):
                 raise ValueError("Firehose unavailable acquisition differs: " + mode)
             continue
         prefix = "KinesisFirehose.DeliveryStream.S3DestinationConfiguration."
+        http = "KinesisFirehose.DeliveryStream." + HTTP_CONFIGURATION + "."
+        if mode.startswith("http"):
+            if any(
+                captured[prop]["status"] != "missing"
+                for prop in properties
+                if prop.startswith(prefix)
+            ):
+                raise ValueError(
+                    "An HTTP backup was classified as a primary S3 destination"
+                )
+            if mode == "http-unencrypted" and (
+                captured[http + "EndpointConfiguration.Name"]["status"] != "missing"
+                or captured[http + "SecretsManagerConfiguration.Enabled"].get("value")
+                is not False
+                or captured[http + "SecretsManagerConfiguration.SecretARN"]["status"]
+                != "missing"
+            ):
+                raise ValueError(
+                    "Optional HTTP fields and disabled Secrets Manager were not preserved"
+                )
+            continue
+        if any(
+            captured[prop]["status"] != "missing"
+            for prop in properties
+            if prop.startswith(http)
+        ):
+            raise ValueError("An S3 destination was classified as HTTP")
         for field, value in (
             ("Prefix", ""),
             ("CloudWatchLoggingOptions.Enabled", False),
@@ -195,16 +288,61 @@ def firehose_fixture(root: Path, mapping: Any, properties: list[str]) -> dict[st
                 "name" if name == "LogGroupName" else "typed",
                 value,
             )
+    http_prefix = "KinesisFirehose.DeliveryStream." + HTTP_CONFIGURATION + "."
+    http_props = [prop for prop in properties if prop.startswith(http_prefix)]
     items = fixture_properties(
         ctx,
         resource,
         mapping,
-        properties,
+        [prop for prop in properties if prop not in http_props],
         "KinesisFirehose.DeliveryStream",
         cases,
         ["normal", "access-denied", "missing-selector"],
     )
     if getter == "destination":
+        for mode in ("http", "http-unencrypted"):
+            fake.mode = mode
+            clear_fetch(ctx)
+            description = http_fixture(dest)
+            backup = (
+                description.pop("S3DestinationDescription") if mode == "http" else dest
+            )
+            configuration = {
+                HTTP_CONFIGURATION: description | {"S3Configuration": backup}
+            }
+            expected = {}
+            for prop in http_props:
+                path = prop.removeprefix("KinesisFirehose.DeliveryStream.")
+                value = cli.comparator().select(configuration, path)
+                if value != cli.comparator().MISSING and (
+                    mode == "http" or path.endswith(".NoEncryptionConfig")
+                ):
+                    expected[path] = (
+                        path,
+                        "arn" if path.endswith("ARN") else "typed",
+                        value,
+                    )
+            items.update(
+                fixture_properties(
+                    ctx,
+                    resource,
+                    mapping,
+                    [
+                        prop
+                        for prop in http_props
+                        if prop.removeprefix("KinesisFirehose.DeliveryStream.")
+                        in expected
+                    ],
+                    "KinesisFirehose.DeliveryStream",
+                    expected,
+                    [
+                        "normal",
+                        "access-denied",
+                        "missing-selector",
+                        "http-with-s3-backup",
+                    ],
+                )
+            )
         for mode in ("legacy", "pagination"):
             fake.mode = mode
             clear_fetch(ctx)
@@ -238,7 +376,7 @@ def firehose_fixture(root: Path, mapping: Any, properties: list[str]) -> dict[st
                         "omitted-optional-value",
                         "false-and-empty-values",
                         "extended-with-legacy",
-                        "http-with-s3-backup",
+                        "unsupported-with-s3-backup",
                         "invalid-s3-response",
                     ]
                 )

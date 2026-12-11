@@ -696,6 +696,18 @@ def check_v3_registry():
     field = baseline_properties["vpc"]["EC2.Subnet"].pop(prop)
     assert field["access"] == ["read-only"]
     assert field["aws"] == {"getter": "base", "path": prop, "normalize": "typed"}
+    firehose = baseline_properties["data-firehose"]["KinesisFirehose.DeliveryStream"]
+    prefix = "HttpEndpointDestinationConfiguration."
+    http = {path: firehose[path] for path in firehose if path.startswith(prefix)}
+    assert len(http) == 22
+    for path, field in http.items():
+        assert field["model"]["include"] and field["display"]["show"]
+        assert field["aws"] == {
+            "getter": "destination",
+            "path": path,
+            "normalize": "arn" if path.endswith("ARN") else "typed",
+        }
+        del firehose[path]
     # Environment mappings add CodePipeline SDK fields and expose ECS/Lambda values.
     for values, expected in [
         (
