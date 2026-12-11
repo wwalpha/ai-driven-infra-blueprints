@@ -287,14 +287,36 @@ def _callback_usages_fixed(indexes, producer_for, resource_index, /, scope, logi
     return matches[0][0] if matches else None
 
 
+def _common_reference_key(key):
+    return key == "desired.deployment.templateBucket" or (
+        key.startswith("desired.artifact.") and key.endswith(".bucket")
+    )
+
+
+def _reference_value_key(key):
+    return (
+        key.startswith("desired.row.")
+        and key.endswith((".value", ".document"))
+        or key.startswith("desired.resource.")
+        and key.endswith(".parentReference")
+        or _common_reference_key(key)
+    )
+
+
+def _legacy_link(raw):
+    return _imports_model_identity.resource_link(raw.strip("`"))
+
+
 def usages(
     snapshot,
     read_context=None,
     *,
     _cache=None,
-    _producer_scope=None,
+    _producer_scopes=None,
     _typed=True,
     _diagnostics=None,
+    _specs=None,
+    _legacy_links=False,
 ):
     """Extract typed Resource references and declared literal dependencies."""
     resource_index = _imports_model_identity.resource_index
@@ -314,10 +336,10 @@ def usages(
     resolver = _imports_model_identity.Resolver(snapshot.scope.root, reads)
     cache.update(resolver.overrides)
     resolver.models = cache
-    specs = declarations(values)
+    specs = declarations(values) if _specs is None else _specs
     for identity, spec in specs.items():
         scope = spec["producerScope"]
-        if _producer_scope is not None and scope != _producer_scope:
+        if _producer_scopes is not None and scope not in _producer_scopes:
             continue
         value, structured = _json(spec["consumerKey"], values[spec["consumerKey"]])
         leaf = pointer_leaf(value, spec["pointer"]) if structured else value
@@ -342,15 +364,9 @@ def usages(
             )
         )
     for key, raw in values.items():
-        if not (
-            key.startswith("desired.row.")
-            and key.endswith((".value", ".document"))
-            or key.startswith("desired.resource.")
-            and key.endswith(".parentReference")
-            or key == "desired.deployment.templateBucket"
-            or key.startswith("desired.artifact.")
-            and key.endswith(".bucket")
-        ):
+        if not _reference_value_key(key):
+            continue
+        if _legacy_links and _legacy_link(raw):
             continue
         value, structured = _json(key, raw)
         diagnostics = []
@@ -379,7 +395,7 @@ def usages(
                     producer.scope.service,
                 )
             )
-            if _producer_scope is None or scope == _producer_scope:
+            if _producer_scopes is None or scope in _producer_scopes:
                 text = {
                     MODEL_REF_KEY: {
                         REFERENCE_LOGICAL_ID_KEY: node.logical_id,
@@ -506,7 +522,13 @@ def kms_observation(values, row_id, node, scope, resolver):
 
 
 def diagnose(
-    snapshot, read_context=None, *, _producer_scope=None, errors=None, details=None
+    snapshot,
+    read_context=None,
+    *,
+    _producer_scopes=None,
+    errors=None,
+    details=None,
+    _legacy_links=False,
 ):
     """Retain producer warnings; validation may collect proven receiving-type errors."""
     reads = read_context or source_models.FileReads()
@@ -528,8 +550,10 @@ def diagnose(
             snapshot,
             reads,
             _cache=cache,
-            _producer_scope=_producer_scope,
+            _producer_scopes=_producer_scopes,
             _diagnostics=warnings,
+            _specs=specs,
+            _legacy_links=_legacy_links,
         )
     except _imports_model_core.ReferenceResolutionError as error:
         warnings.append(error.diagnostic)
@@ -675,55 +699,212 @@ def diagnose(
     return tuple(warnings), dependencies
 
 
-def incoming(snapshot, producer_id, read_context=None, *, warnings=None):
-    """Read-only discovery has no dependency on a mutation/CREATE save guard."""
-    result = []
-    address = "/".join(
-        (snapshot.scope.environment, snapshot.scope.target, snapshot.scope.service)
-    )
-    read_consumers = _imports_model_importing_scope.read_consumers
-    reads = read_context or source_models._invocation_reads(snapshot.scope.root)
-    logical = snapshot.authoritative.get(
-        f"desired.resource.{producer_id}.logicalId", producer_id
-    )
-    with change_plan.change_reads(
-        snapshot.scope.root, reads, {snapshot.scope.path: snapshot}
-    ):
-        scopes = [
-            source_models.scope_for(path)
-            for path in dependency_index.change_consumers(
-                snapshot.scope.root,
-                {address},
-                {(snapshot.scope.environment, snapshot.scope.target, logical)},
-                set(),
-                reads=reads,
-            )
-        ]
-        with read_consumers(
-            {(scope.environment, scope.target, scope.service) for scope in scopes}
+@dataclass(frozen=True)
+class IncomingReference:
+    scope: source_models.Scope
+    usage: Usage
+    classification: str
+    source: tuple | None
+
+
+def _scope_address(scope):
+    return "/".join((scope.environment, scope.target, scope.service))
+
+
+def _incoming_targets(producers, *, fixed_only):
+    snapshots, lookups, identifiers, anchors = {}, {}, set(), {}
+    first = producers[0][0].scope
+    result = {}
+    for snapshot, selector in producers:
+        scope = snapshot.scope
+        if (scope.root, scope.environment, scope.target) != (
+            first.root,
+            first.environment,
+            first.target,
         ):
-            for scope in scopes:
-                consumer = dependency_index.change_snapshot(scope.path, reads)
-                relevant_warnings, _ = diagnose(
-                    consumer, reads, _producer_scope=address
+            raise ValueError(
+                "incoming producers require the same repository, environment and target"
+            )
+        address = _scope_address(scope)
+        if snapshots.setdefault(scope.path, snapshot) is not snapshot:
+            raise ValueError("incoming producers require one snapshot per service")
+        if address not in anchors:
+            anchors[address] = _imports_model_identity.anchor_index(
+                snapshot.authoritative
+            )
+        values = snapshot.authoritative
+        prefix = f"desired.resource.{selector}."
+        logical = values.get(prefix + "logicalId", selector)
+        if fixed_only and (
+            prefix + "resourceType" not in values
+            or not values.get(prefix + "logicalId")
+        ):
+            raise ValueError(
+                "incoming requires an existing fixed Resource ID: "
+                + address
+                + "/"
+                + selector
+            )
+        producer = address + "/" + selector
+        if producer in result:
+            raise ValueError("duplicate incoming producer: " + producer)
+        result[producer] = []
+        lookups.setdefault((address, selector), []).append(producer)
+        if logical != selector:
+            lookups.setdefault((address, logical), []).append(producer)
+        identifiers.add((scope.environment, scope.target, logical))
+    return snapshots, lookups, identifiers, anchors, result
+
+
+def _direct_incoming(snapshot, anchors, warnings):
+    """Find saved Markdown links which the typed dependency index does not store."""
+    known = []
+    for key, raw in snapshot.authoritative.items():
+        if not _reference_value_key(key) or ("](" not in raw and "\\u" not in raw):
+            continue
+        value, structured = (raw, False) if _legacy_link(raw) else _json(key, raw)
+        leaves = string_leaves(value) if structured else (("", value),)
+        for pointer, text in leaves:
+            for match in _imports_model_identity.reference_tokens(text):
+                *parts, anchor = _imports_model_identity.parse_reference(
+                    match[0], snapshot.scope
                 )
-                if warnings is not None:
-                    warnings.extend(
+                address = "/".join(parts)
+                if address not in anchors:
+                    continue
+                targets = anchors[address].get(anchor, ())
+                if len(targets) != 1:
+                    warnings.append(
                         {
-                            "scope": "/".join(
-                                (scope.environment, scope.target, scope.service)
-                            ),
-                            **warning,
+                            "code": "reference.unresolved",
+                            "message": "direct link producer Resource is absent or ambiguous",
+                            "consumerKey": key,
+                            "pointer": pointer if structured else None,
+                            "producerScope": address,
+                            "anchor": anchor,
                         }
-                        for warning in relevant_warnings
                     )
-                for usage in usages(consumer, reads, _producer_scope=address):
-                    if usage.producer_scope == address and (
-                        usage.producer_id == producer_id
-                        or usage.logical_id == producer_id
-                    ):
-                        result.append((scope, usage))
-        return tuple(result)
+                    continue
+                number, resource = targets[0]
+                known.append(
+                    Usage(
+                        key,
+                        pointer if structured else None,
+                        *match.span(),
+                        match[0],
+                        address,
+                        "resource",
+                        number,
+                        logical_id=resource.get(RESOURCE_LOGICAL_ID_KEY),
+                    )
+                )
+    return known
+
+
+def _append_incoming(result, lookups, snapshot, extracted):
+    for usage in extracted:
+        if usage.producer_kind != "resource":
+            continue
+        # Prefer a resolved fixed ID. Keep declared usages with an unresolved
+        # producer when their exact scope and logical ID are still known.
+        key = usage.producer_scope, usage.producer_id or usage.logical_id
+        owners = lookups.get(key, ())
+        if usage.logical_id and usage.producer_id and not owners:
+            owners = lookups.get((usage.producer_scope, usage.logical_id), ())
+        if not owners:
+            continue
+        kind, rid = owner(usage.consumer_key, snapshot.authoritative)
+        consumer = _scope_address(snapshot.scope) + "/" + rid
+        classification = (
+            "retained-setting"
+            if kind != "resource"
+            else "deleted-resource"
+            if consumer in result
+            else "retained-resource"
+        )
+        record = IncomingReference(
+            snapshot.scope,
+            usage,
+            classification,
+            snapshot.locations.get(usage.consumer_key),
+        )
+        for producer in owners:
+            result[producer].append(record)
+
+
+def _incoming(producers, read_context, warnings, *, fixed_only):
+    if not producers:
+        raise ValueError("incoming requires at least one producer")
+    scope = producers[0][0].scope
+    snapshots, lookups, identifiers, anchors, result = _incoming_targets(
+        producers, fixed_only=fixed_only
+    )
+    root = scope.root
+    reads = read_context or source_models._invocation_reads(root)
+    with change_plan.change_reads(
+        root, reads, snapshots, metadata={"snapshots": snapshots}
+    ):
+        indexed = set(
+            dependency_index.change_consumers(
+                root, set(anchors), identifiers, set(), reads=reads
+            )
+        )
+        # The existing index does not include legacy direct links or typed common
+        # settings. Inspect those saved fields once across the producer target.
+        local = set(
+            source_models.model_paths(root, scope.environment, scope.target, reads)
+        )
+        for path in sorted(indexed | local):
+            consumer = dependency_index.change_snapshot(path, reads)
+            relevant_warnings = []
+            direct = _direct_incoming(consumer, anchors, relevant_warnings)
+            common = any(
+                _common_reference_key(key) and ("$modelRef" in raw or "\\u" in raw)
+                for key, raw in consumer.authoritative.items()
+            )
+            details = {}
+            if path in indexed or common:
+                with _imports_model_importing_scope.read_consumers(
+                    {
+                        (
+                            consumer.scope.environment,
+                            consumer.scope.target,
+                            consumer.scope.service,
+                        )
+                    }
+                ):
+                    diagnosed, _ = diagnose(
+                        consumer,
+                        reads,
+                        _producer_scopes=anchors,
+                        details=details,
+                        _legacy_links=True,
+                    )
+                relevant_warnings.extend(diagnosed)
+            if warnings is not None:
+                warnings.extend(
+                    {"scope": _scope_address(consumer.scope), **warning}
+                    for warning in relevant_warnings
+                )
+            _append_incoming(
+                result, lookups, consumer, (*details.get("usages", ()), *direct)
+            )
+    return {address: tuple(records) for address, records in result.items()}
+
+
+def incoming_many(producers, read_context=None, *, warnings=None):
+    """Group incoming usages by full scope and fixed ID for explicit deletion targets."""
+    return _incoming(tuple(producers), read_context, warnings, fixed_only=True)
+
+
+def incoming(snapshot, producer_id, read_context=None, *, warnings=None):
+    """Read-only discovery for one fixed ID or a previously supported logical selector."""
+    records = _incoming(
+        ((snapshot, producer_id),), read_context, warnings, fixed_only=False
+    )
+    return tuple(
+        (record.scope, record.usage) for record in next(iter(records.values()))
+    )
 
 
 @dataclass(frozen=True)

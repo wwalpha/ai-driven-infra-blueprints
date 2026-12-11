@@ -111,7 +111,11 @@ def main(argv=None):
         command.add_argument("selector", nargs="+" if name == "resource" else None)
     incoming = commands.add_parser("incoming")
     incoming.add_argument("model", type=Path)
-    incoming.add_argument("resource")
+    incoming.add_argument("resource", nargs="+", metavar="FIXED_ID")
+    incoming.add_argument(
+        "--producer", action="append", nargs=2, default=[], metavar=("MODEL", "FIXED_ID"),
+        help="include a fixed Resource ID from another service in the same target",
+    )
     listing = commands.add_parser("list")
     listing.add_argument("--repository-root", type=Path, default=Path.cwd())
     indexing = commands.add_parser(

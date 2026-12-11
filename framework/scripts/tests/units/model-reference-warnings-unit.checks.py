@@ -985,7 +985,7 @@ def check_diagnose_lazy_parsing_and_exact_results(tmp_path, monkeypatch, mode):
     )
     assert warnings == expected
     assert dependencies == dict(snapshot.dependencies)
-    assert calls == {"desired.resource.": 1, "desired.row.": 1, "desired.reference.": 2}
+    assert calls == {"desired.resource.": 1, "desired.row.": 1, "desired.reference.": 1}
     expected = copy.deepcopy(expected)
     warnings[0]["message"] = "caller mutation"
     dependencies.clear()

@@ -18,7 +18,7 @@ Read [Common update authority](../../../framework/prompts/codex/05_update.md#com
 - Ordinary Model correction: [Ordinary Model correction](../../../framework/prompts/codex/05_update.md#ordinary-model-correction).
 - Value-preserving refactor: [Dependency analysis and value-preserving refactoring](../../../framework/prompts/codex/05_update.md#dependency-analysis-and-value-preserving-refactoring) and its related contract.
 - Reference-only change: [Standalone Model reference retarget](../../../framework/prompts/codex/05_update.md#standalone-model-reference-retarget).
-- Model-only IMPORT merge/deletion: [Model-only IMPORT merge or deletion](../../../framework/prompts/codex/05_update.md#model-only-import-merge-or-deletion) and the required leaf skills.
+- Model-only IMPORT merge/deletion: [Model-only IMPORT merge or deletion](../../../framework/prompts/codex/05_update.md#model-only-import-merge-or-deletion) and the required Model operation skills.
 - Explicit infrastructure update: every section from [Check applicability and finish point first](../../../framework/prompts/codex/05_update.md#check-applicability-and-finish-point-first) through [Verify and finish](../../../framework/prompts/codex/05_update.md#verify-and-finish), including conditional references and AWS safety, approval, preflight, deploy/apply and completion requirements.
 
 Treat input following the Skill invocation as human input; do not infer infrastructure authority from an ambiguous request. Model-only branches do not read infrastructure AWS Deploy procedures. If the prompt or a required reference is missing, stop. Within one Task do not unconditionally reread unchanged confirmed material; check additional portions when the classification, inputs or dependencies change or evidence is insufficient.
@@ -26,7 +26,7 @@ Treat input following the Skill invocation as human input; do not infer infrastr
 Model correction does not require the old Model to be valid or unchanged. IMPORT Resources may be acquired repeatedly and updated or corrected. Safety is determined by Task change authority, necessary Human consent and the final Model integrity. IMPORT acquisition/registration remains exclusive to `/import`; `/aws-pull` additionally permits read-only comparison of existing CREATE Resources before its approved Model-only Task; ordinary `/update` may correct only the Resources and fields explicitly requested by the Human, without AWS acquisition authority. Dedicated merge/delete/retarget and value-preserving operations retain their own raw-value preservation checks.
 
 The Model-only branch composes model-transfer, model-retarget and model-delete under
-one parent Task; each leaf's own skill is its procedure authority. For managed
+one parent Task; each operation's skill defines its procedure. For managed
 Model-only completion, follow [Complete and integrate](../worktree/SKILL.md#complete-and-integrate).
 
 For an explicit Human one-or-more-Resource deletion request, register and validate the
@@ -39,8 +39,9 @@ The separate value-preserving branch uses the shared read-only reference API onl
 an explicitly authorized detach; neither ordering nor detach completion gates deletion. It uses an
 ordinary design Task for an independent refactor request. When repairing dependencies
 of registered deletions, use the model-delete parent with explicit related detach or
-reference records and the existing intermediate writer. Process resources sequentially,
-then generate/validate/integrate the parent once. Never create one Task or Merge per
+reference records. Publish all registered deletions together by default, or use an
+explicit subset per batch. Generate, validate and integrate the parent once after all
+batches succeed. Never create one Task or Merge per
 Resource or require an earlier repair Merge before deletion.
 
 For an explicit standalone reference-only request, use the separate `import-retarget`

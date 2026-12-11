@@ -1,80 +1,68 @@
 ---
 name: model-delete
-description: Perform only the named Model-only leaf under an explicit existing parent update contract.
+description: Delete explicit Model Resources in a batch under the existing parent update contract.
 ---
 
 # model-delete
 
 ## Read and input boundary
 
-Read [Model-only contract](../../../framework/rules/task-contract.md#model-only-import-operation-contract),
-[service sources](../../../framework/rules/model-templates.md) and the selected parent Task.
-Require its explicit worktree and Task selector, running design /update Model-only contract,
-forbidden AWS/deploy, and the exact requested subset of its normalized operation records.
-A missing parent or a record differing from the parent returns input failure; do not
-create a child contract or infer authority, IDs, properties or reference locations.
+Read the parent Task, [Model delete sources](../../../framework/rules/task-contract.md#model-delete-sources),
+[service sources](../../../framework/rules/model-templates.md), and
+[Reference diagnostics](../../../framework/rules/model-information.md#reference-diagnostics).
+Use its explicit managed Worktree and running design /update Task selector. AWS API
+execution and deploy/apply are forbidden. Work from the normalized deletion sources
+or, after the transfer and retarget steps of an IMPORT merge, its normalized merge sources.
 
-Follow [Reference diagnostics](../../../framework/rules/model-information.md#reference-diagnostics).
+## Investigate and prepare
 
-Read the old authority with `model.sources.raw_model`; inspect raw fields, source
-locations and bytes without requiring old semantic validity. Required operation fields
-must remain parseable and unambiguous. Use focused Model helpers only when their inputs
-can be loaded; they are not a whole-old-Model validity gate. Prepare ordinary format-2 properties
-candidates with `model.format.patch`, retaining parts and unrelated bytes. The agent
-chooses edits; Python verifies preservation and never infers an edit plan.
+Select all registered deletion sources by default. Use an explicitly selected subset
+when the parent needs separate batches. All selected Resources must belong to the same
+environment and target. Support explicit CREATE, implicit CREATE and IMPORT.
 
-## Operation
+Read `model.sources.raw_model` with a shared read context to preserve raw fields, source
+locations and producer anchors. Required operation fields must be parseable and the
+fixed IDs unambiguous. Old semantic validity is not a prerequisite.
 
-Accept exactly one Resource from the normalized parent deletion source set (merge
-sources or model-delete delete_sources), whether CREATE (explicit or implicit) or IMPORT.
-This removes Model authority only and never deletes AWS resources or runs deploy/apply. The parent LLM invokes the next leaf only
-after inspecting this result; multiple resources share the same Task and Worktree.
-Inspect declared references, Property/JSON/parentReference and direct Markdown links
-in all real Models of the same environment/target. Keep a before snapshot so deleted
-producer anchors remain known; service.md./service.md resolve identically.
-
-Before editing, call `model.references.incoming(snapshot, fixed_id, read_context)`.
-Follow [Run Python in the Worktree](../worktree/SKILL.md#run-python-in-the-worktree) for the parent Task's Worktree.
+Use `model.references.incoming_many` with the selected snapshots and fixed IDs, or call
+the existing CLI through [Run Python in the Worktree](../worktree/SKILL.md#run-python-in-the-worktree).
+Repeat `--producer` for IDs in other selected services.
 
 ```console
-python3 framework/scripts/worktree-cli.py run -B framework/scripts/model/cli.py incoming <service.properties> <fixed-ID>
+python3 framework/scripts/worktree-cli.py run -B framework/scripts/model/cli.py incoming <service.properties> <fixed-ID> <fixed-ID> --producer <other.properties> <fixed-ID>
 ```
 
-Inspect each usage's fixed scope/ID,
-consumerKey/pointer/occurrence, format and source position alongside
-`model.references.diagnose`. I/O, syntax and scope errors remain errors; semantic
-reference warnings do not prove an empty dependency set and do not block deletion.
+Keep resolved usages and warnings, and inspect the exact consumer field, JSON pointer,
+occurrence, format and source position. Syntax, scope and I/O errors stop the batch.
+The LLM chooses the exact Resources and related changes. Usages owned by Resources
+in the selected batch disappear with their owners and need no intermediate repair.
+For retained Resources, follow the parent's Model reference changes and Model dependency
+detach records. Report usages from surviving common settings and obtain any missing
+decision within the parent authority. Keep unresolved diagnostics visible.
 
-If incoming usages survive deletion, report exact locations and known prior values.
-The parent LLM chooses ordering and registered related repairs using existing reference
-APIs and raw source editing. Perform those repairs and deletion within this same parent;
-do not create an independent repair Task/Worktree/Merge. Repair records must identify
-consumer fields/pointers and a deleted producer. Ask about undetermined repairs;
-reference warnings never gate the original deletion. Keep final verify_model_operation
-for all parent sources after the last leaf, not after each save. The final candidate guard rejects invalid remaining Resource references; resolve them through the parent
-Task declarations before completion/integration. Remove
-only its Resource block, owned Rows/documents/reference records and observations.
-Retain sibling Resources, fixed IDs, unrelated blocks and part names; removing an
-empty part never renumbers surviving parts.
+Use `model.operations.delete_resources(snapshot, fixed_ids)` to prepare owned
+record removals together for each service. The helper uses `model.format.patch`.
+Apply explicitly registered repairs to the relevant candidate documents. Keep the
+entrance, retained Resource/Row/reference IDs, allocation counters, observations and
+unrelated bytes. Retain part names and order even when removing an empty part.
 
-## Save and return
+## Publish and return
 
-Obtain a fresh `model.adapters.task.source_write_context(root, task_file)` for this save.
-Pass the selected entrance Path to `model.operations.prepare_edit(path, changes, context)`;
-it reads the dedicated operation's raw baseline through the context's recorded inputs and
-validates the corrected properties candidate. Publish the prepared plan with
-`model.operations.publish_edit(plan, context)`. Changes map absolute source
-paths to UTF-8 text (None means delete). A context is consumed by success, no-op or failure.
-Save only this operation's changed raw sources; unchanged bytes are no-op. Keep
-previous successful leaf saves on failure. Existing journal rollback applies only
-to this write. Never bypass managed-worktree, Task revision, input snapshot, exact
-path and consumer-scope guards. Do not require a fully expanded/completed merge to save.
+For a model-delete parent, pass the selected service entrances and complete external
+properties candidates to the existing Model edit CLI. Include changed consumer
+services in that same publication when required by the registered repairs.
 
-Return success/no-change/failure, requested/completed records, saved paths and fixed
-Resource/reference locations, performed operation, failure reason and retained changes.
-Do not persist a separate history, receipt or workflow state. Success means only this
-leaf completed. Do not call another leaf, generation, completion, commit, merge,
-cleanup or AWS; do not create a worktree or modify parent Goal/permissions/operation/status
-(including suspend). Return failure to the parent, which stops and may suspend; retain successful saves for
-explicit same-parent repair/resume. Leaf status is returned in conversation, not a
-persistent execution scheduler.
+```console
+python3 framework/scripts/worktree-cli.py run -B framework/scripts/model/cli.py edit <service.properties> <other.properties> --candidate <external-directory> --task-file <parent-task>
+```
+
+The CLI obtains one dedicated `source_write_context` and calls `publish_candidates`.
+For an IMPORT merge parent, the existing single-service `prepare_edit` and
+`publish_edit` path saves the prepared removals under its dedicated source context.
+Every batch uses one candidate overlay, Change Validation and Journal transaction.
+A failed batch rolls back its own writes and preserves prior successful batches.
+Keep the parent running for unfinished batches and use a fresh context for each save.
+
+Return the selected and completed addresses, saved paths, findings and any failure
+to the parent. The parent generates required views and finalizes once after all
+batches complete. Do not modify parent authority or save a separate execution history.

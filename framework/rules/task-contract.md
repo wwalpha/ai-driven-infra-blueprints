@@ -219,18 +219,19 @@ name a deleted producer and a retained consumer. Register the exact relevant fie
 unrelated properties/resources, identities and observations remain immutable.
 The normalized delete_sources, source_scopes and scopes are shared by authorization
 and final checks; the normalized operation carries all delete_sources.
-The LLM orders and executes one resource leaf at a time, inspecting each result.
-One Parent Task = one Worktree = one transaction. Leaves may save unfinished raw sources,
-but never generate final views, validate the parent, complete, commit, rebase, merge or
-clean up. After every leaf succeeds the parent generates once, then explicitly invokes
-finalize for the existing final-candidate validation and one merge/cleanup. Python only
-provides atomic APIs and guards, never a resource execution scheduler.
+The LLM selects all registered deletions by default or an explicit subset in the
+same environment and target. One parent owns one Worktree. A batch may span multiple
+authorized services and publishes their raw sources in one transaction. References
+owned by Resources in the batch disappear with those owners. Related changes to
+retained consumers require the existing reference change or detach declarations.
+After all batches succeed, the parent generates required views once and invokes
+finalize for the existing final-candidate validation and one merge/cleanup.
 Final resources per service must equal original resources minus declared deletions.
 Every shared-template consumer is checked for preservation; raw repair Definitions may
 be added/rebound only for registered consumers, retaining their fixed Resource/Row maps.
 Reference-only diagnostics remain warnings; unrelated changes and malformed Models fail.
 Incomplete source removals reject finalize before private commit preparation. A failed
-leaf rolls back only its current save and retains earlier saves. Failed final validation
+batch rolls back all of its writes and retains earlier successful batches. Failed final validation
 retains the parent and candidate without merge. Explicit same-parent resume/repair and
 revalidation is allowed for deletion; preserve the prior candidate commit rather than
 amending/discarding it. Failed-validation approval cannot bypass deletion final checks.
@@ -249,7 +250,7 @@ source write authority to `model.adapters.task.source_write_context`.
 
 Managed worktree intermediate saves enforce running Task/worktree ownership, revision,
 raw registered paths, scope, syntax and input bytes/file sets without requiring expansion
-or complete transfer/deletion. Each context is one-use; each leaf takes a new snapshot.
+or complete transfer/deletion. Each batch uses one fresh, one-use context.
 Final validation, independent completion and integration still prove the entire operation
 against versioned before. Rebase integration uses latest base→candidate, not creation start.
 A normal Model-only `/update` declares exactly ``- Task type: `design` ``,
@@ -376,7 +377,8 @@ No separate pre-finalize completion/final loop, PASS receipt or new integration 
 Failure retains the candidate without merge; a failure-approval flag cannot bypass this
 refactor's final verification. Ordinary design Tasks without this declaration retain
 all existing behavior. Dependency repair/refactor completion is not a prerequisite for
-a separately authorized deletion. No remaining Resource edit is permitted inside its deletion Task.
+a separately authorized deletion. A deletion Task may change retained Resources only
+at the positions registered by its related reference and detach declarations.
 
 ## Deploy contract permissions
 

@@ -11,21 +11,32 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import socket
 import subprocess
+from unittest.mock import patch as mock_patch
 
 import model.importing.repository as _imports_model_importing_repository
+import model.sources as model_sources
 import pytest
 import support.import_model_fixtures as _imports_support_import_model_fixtures
+import sync_files
+import validation.change as change_validation
+from model.adapters import task as task_adapter
 from model.adapters.task import edit_write_context, source_write_context
-from model.format import owner, parse, serialize
-from model.operations import verify_model_operation
-from model.sources import load_model
+from model.cli import main
+from model.format import owner, parse, patch, serialize
+from model.operations import delete_resources, verify_model_operation
+from model.sources import load_model, raw_model
 from support.import_model_fixtures import (
     TARGET,
     batch_operation_fixture,
     operation_contract,
     operation_fixture,
+    reference_fields,
+    resource_values,
+    service_values,
 )
 from support.import_repository_fixtures import fixture, repositories, start
+from support.model_sources import write_model
+from support.resource_delete_fixtures import contract as delete_contract
 from task_contract_core import model_operation, status
 
 from model import prepare_edit, publish_edit
@@ -234,6 +245,206 @@ def check_batch_leaf_saves(monkeypatch):
         verify_model_operation(root, target, operation, sources)
         working_revision = _imports_model_importing_repository.working_revision
         assert working_revision(root) == state["start"]
+
+
+def delete_batch_fixture(root):
+    operation_fixture(root)
+    a = root / "model/stg/cde/service-a.properties"
+    b = a.with_name("service-b.properties")
+    bucket = "S3.Bucket"
+    queue = "SQS.Queue"
+    name = "same-name-stg"
+    a_values = service_values("service-a", [bucket])
+    for rid, mode, value in (
+        ("001", "CREATE", name),
+        ("003", "IMPORT", name),
+        ("004", "CREATE", "extra"),
+    ):
+        a_values.update(
+            resource_values(rid, bucket, "bucket-" + rid, mode, [("BucketName", value)])
+        )
+    a_values.pop("desired.resource.004.resourceMode")
+    a_values.update(
+        reference_fields(
+            "peer",
+            "desired.row.001-001.value",
+            name,
+            "stg/cde/service-b/002",
+            kind=queue,
+            prop="SQS.Queue.QueueName",
+        )
+    )
+    write_model(a, a_values)
+
+    b_values = service_values("service-b", [queue])
+    for rid in ("002", "004"):
+        b_values.update(
+            resource_values(rid, queue, "queue-" + rid, "IMPORT", [("QueueName", name)])
+        )
+        b_values.update(
+            reference_fields(
+                "origin-" + rid,
+                "desired.row." + rid + "-001.value",
+                name,
+                "stg/cde/service-a/001",
+                kind=bucket,
+                prop="S3.Bucket.BucketName",
+            )
+        )
+    b_values["observed.row.004-001.value"] = name
+    write_model(b, b_values)
+    return a.relative_to(root), b.relative_to(root)
+
+
+def _callback_delete_batch_rollback(save_files, /, writes):
+    first = next(iter(writes))
+    save_files({first: writes[first]})
+    raise OSError("injected failure after first service write")
+
+
+def external_delete_batch(directory, root, selection, *, repair=None):
+    for relative, ids in selection.items():
+        path = root / relative
+        before = raw_model(path)
+        edits = delete_resources(before, ids) if ids else {}
+        if relative == repair:
+            edits[path] = patch(
+                parse(edits.get(path, before.files[path])),
+                {
+                    "desired.reference.origin-004.producerLogicalId": "S3_Bucket_003",
+                },
+            )
+        for source, original in before.files.items():
+            output = directory / source.relative_to(root)
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_bytes(edits.get(source, original).encode("utf-8"))
+
+
+def edit_batch(root, candidate, name, *relative):
+    return main(
+        [
+            "edit",
+            *(str(root / path) for path in relative),
+            "--candidate",
+            str(candidate),
+            "--task-file",
+            name,
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    "case", ["all", "partial-rollback", "resource", "scope", "paths", "allowed"]
+)
+def check_model_delete_batch_publication(tmp_path, capsys, case):
+    with fixture() as root:
+        a, b = delete_batch_fixture(root)
+        target, state = start(root)
+        name = state["task_file"]
+        operation_text = delete_contract(
+            ["stg/cde/service-a/001", "stg/cde/service-a/004", "stg/cde/service-b/002"],
+            references=[
+                {
+                    "consumer": "stg/cde/service-b/004",
+                    "source": "stg/cde/service-a/001",
+                    "destination": "stg/cde/service-a/003",
+                    "field": "value",
+                    "property": "SQS.Queue.QueueName",
+                }
+            ],
+        )
+        contract = operation_text + (
+            "## Required changes\n- [R1] Synthetic batch candidate\n"
+            "## Acceptance checks\n- [R1] `exists:project.json`\n"
+            "## Validation scope\n- `stg/cde/service-a`\n- `stg/cde/service-b`\n"
+        )
+        for heading in ("Modified files", "Allowed paths"):
+            paths = [name, a, b]
+            if case == "paths" or (case == "allowed" and heading == "Allowed paths"):
+                paths = [name, a]
+            contract += (
+                "## " + heading + "\n" + "".join(f"- `{path}`\n" for path in paths)
+            )
+        (target / name).write_text(contract)
+        initial = source_files(target)
+        operation = model_operation(contract)
+        if case == "partial-rollback":
+            partial = tmp_path / "partial"
+            external_delete_batch(partial, target, {a: ("004",)})
+            assert edit_batch(target, partial, name, a) == 0
+            assert (target / b).read_bytes() == initial[b]
+            with pytest.raises(ValueError, match="exactly the declared"):
+                verify_model_operation(root, target, operation, {str(a), str(b)})
+        saved = source_files(target)
+        candidate = tmp_path / "candidate"
+        ids = ("001",) if case == "partial-rollback" else ("001", "004")
+        if case == "resource":
+            ids += ("003",)
+        baseline = root if case == "allowed" else target
+        external_delete_batch(candidate, baseline, {a: ids, b: ("002",)}, repair=b)
+        if case in {"resource", "scope", "paths", "allowed"}:
+            selected = (
+                Path("model/dev/cde/service-b.properties") if case == "scope" else b
+            )
+            assert edit_batch(target, candidate, name, a, selected) == 1
+            diagnostic = capsys.readouterr().err
+            expected = {
+                "resource": "undeclared Resource composition",
+                "scope": "outside the authorized service set",
+                "paths": "unregistered Model candidate path",
+                "allowed": "Allowed paths",
+            }
+            assert expected[case] in diagnostic
+            assert source_files(target) == initial
+            return
+
+        if case == "partial-rollback":
+            failure = _bind_framework_callback(
+                _callback_delete_batch_rollback, sync_files.save_files
+            )
+            with mock_patch.object(sync_files, "save_files", failure):
+                assert edit_batch(target, candidate, name, a, b) == 1
+            assert "after first service write" in capsys.readouterr().err
+            assert source_files(target) == saved
+
+        with (
+            mock_patch.object(
+                task_adapter, "source_write_context", wraps=source_write_context
+            ) as contexts,
+            mock_patch.object(
+                change_validation,
+                "validate_saves",
+                wraps=change_validation.validate_saves,
+            ) as validations,
+            mock_patch.object(
+                model_sources,
+                "_publish_transaction",
+                wraps=model_sources._publish_transaction,
+            ) as transactions,
+            mock_patch(
+                "model.operations.verify_model_operation",
+                side_effect=AssertionError("parent final validation during batch"),
+            ),
+        ):
+            assert edit_batch(target, candidate, name, a, b) == 0
+        assert (
+            contexts.call_count,
+            validations.call_count,
+            transactions.call_count,
+        ) == (1, 1, 1)
+        assert status((target / name).read_text()) == "running"
+        assert source_files(root) == initial
+        assert (
+            raw_model(target / b).authoritative["observed.row.004-001.value"]
+            == "same-name-stg"
+        )
+        warnings = verify_model_operation(root, target, operation, {str(a), str(b)})
+        assert any(
+            warning.get("source") == "stg/cde/service-a/001"
+            and warning.get("destination") == "stg/cde/service-a/003"
+            for warning in warnings
+        )
+        assert all(warning["code"] == "reference.operation_impact" for warning in warnings)
 
 
 if __name__ == "__main__":

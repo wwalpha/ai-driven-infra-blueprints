@@ -120,10 +120,12 @@ edits do not require the old Model to load. publish_edit compares fresh inputs,
 Task/HEAD/worktree ownership, locks and journals the exact candidate. Neither policy
 names nor approved flags confer authority. All commands use this shared save boundary.
 
-Each successful leaf save survives a later failed leaf. Intermediate saves do not
-complete/generate/merge or add unconditional final design validation. retarget retains
-its required pre-save operation check. One model-delete parent owns its named sources
-and declared repairs; perform all leaves before one generation/final-integration phase.
+Use publish_candidates with the dedicated source context for a model-delete batch.
+It overlays the selected services together, validates changes once, and uses a single
+Journal transaction. A failed batch rolls back its writes and retains earlier successful
+batches. Intermediate saves leave the parent running. Retarget retains its required
+pre-save operation check. Generate required views and finalize the parent after all
+registered deletions and repairs have been saved.
 The final latest-base comparison proves every pair/deletion and retained configuration,
 observation, identity, composition and reference position across the full candidate.
 Integration consumes the same validated HEAD/base/Task; no force/skip alternative exists.

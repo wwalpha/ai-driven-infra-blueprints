@@ -45,7 +45,7 @@ from model.configuration import ConfigurationIndex as ConfigurationIndex
 from model.configuration import _observed_index
 from model.configuration import resource_configuration as resource_configuration
 from model.core import entries as entries
-from model.format import owner
+from model.format import owner, patch, validate_blocks
 from model.pull_review import MARKER, verify
 from model.reference_nodes import is_reference, parse
 
@@ -80,6 +80,28 @@ def operation_values(values: Mapping[str, str], number: str) -> dict[str, str]:
         key: value
         for key, value in values.items()
         if owner(key, values) == ("resource", number)
+    }
+
+
+def delete_resources(
+    snapshot: _dependency_model_sources.ModelSnapshot, resource_ids: Iterable[str]
+) -> dict[Path, str]:
+    """Build changed properties text for explicit fixed IDs, in one pass per part."""
+    selected = set(resource_ids)
+    values = snapshot.authoritative
+    if not selected or any(
+        f"desired.resource.{rid}.resourceType" not in values for rid in selected
+    ):
+        raise ValueError("Model deletion requires explicit existing fixed Resource IDs")
+    owners = {("resource", rid) for rid in selected}
+    updates = {}
+    for key in values:
+        if owner(key, values) in owners:
+            path, _ = snapshot.locations[key]
+            updates.setdefault(path, {})[key] = None
+    return {
+        path: patch(snapshot.documents[path], changes)
+        for path, changes in updates.items()
     }
 
 
@@ -380,6 +402,8 @@ def _edit_changes(snapshot, candidate, policy):
 
 def _edited_snapshot(before, context, reads):
     after = _imports_model_sources.raw_model(before.scope, reads)
+    if context.operation.action == "model-delete":
+        validate_blocks(after.documents)
     after = after._replace(
         values=_imports_model_sources.projected_values(after.authoritative)
     )
@@ -392,26 +416,33 @@ def publish_candidates(
     candidates: Mapping[Path, Mapping[Path, str | None]],
     context: _dependency_model_sources.SourceWriteContext,
 ) -> tuple[Path, ...]:
-    """Validate the exact ordinary edit set together, then save it as one transaction."""
+    """Validate an authorized edit or deletion batch and publish it together."""
     if (
         not isinstance(context, _dependency_model_sources.SourceWriteContext)
         or context.closed
-        or context.operation.action != "edit"
+        or context.operation.action not in {"edit", "model-delete"}
     ):
-        raise ValueError("Model candidate batch requires ordinary edit authority")
+        raise ValueError(
+            "Model candidate batch requires edit or Model deletion authority"
+        )
+    deleting = context.operation.action == "model-delete"
     _, task_text = context.snapshot.expected_task
     reviewed = MARKER in (task_text or "")
     if reviewed and len(candidates) != 1:
         raise ValueError("AWS pull Review authorizes only one service")
     baseline = (
         _imports_model_sources.raw_model
-        if reviewed
+        if reviewed or deleting
         else _imports_model_sources.edit_base
     )
     baselines = {entry: baseline(entry, context.snapshot) for entry in candidates}
-    if {change_validation.identity_for(before) for before in baselines.values()} != set(
-        context.operation.scopes
-    ) or len(baselines) != len(context.operation.scopes):
+    authorized = context.operation.scopes
+    selected = {change_validation.identity_for(before) for before in baselines.values()}
+    if (
+        not selected
+        or len(selected) != len(baselines)
+        or (not selected <= authorized if deleting else selected != authorized)
+    ):
         raise ValueError("Model candidate batch must match the authorized service set")
     edits = {
         entry: _edit_changes(before, candidates[entry], context)
@@ -421,15 +452,15 @@ def publish_candidates(
         context.snapshot,
         {path: text for changes in edits.values() for path, text in changes.items()},
     )
-    plans = tuple(
-        EditPlan._prepared(
-            before,
-            _edited_snapshot(before, context, reads),
-            MappingProxyType(edits[entry]),
-            context,
+    plans = []
+    for entry, before in baselines.items():
+        after = _edited_snapshot(before, context, reads)
+        if deleting:
+            preserve_fixed_fields(before, after, context.operation)
+            preserve_layout(before, after)
+        plans.append(
+            EditPlan._prepared(before, after, MappingProxyType(edits[entry]), context)
         )
-        for entry, before in baselines.items()
-    )
     return _publish_plans(plans, context, candidate_reads=reads)
 
 
@@ -487,8 +518,8 @@ def _publish_plans(plans, context, *, candidate_reads=None):
             raise ValueError("Model batch contains overlapping source writes")
         changes.update(plan.changes)
     try:
-        if context.operation.action == "edit" and (
-            candidate_reads is not None or len(plans) > 1
+        if candidate_reads is not None or (
+            context.operation.action == "edit" and len(plans) > 1
         ):
             change_validation.validate_saves(
                 context.root,

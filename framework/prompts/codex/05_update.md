@@ -72,7 +72,7 @@ Retain a before snapshot for removed resources and their anchors. Semantic warni
 never become an empty successful dependency result; structural/I/O/scope errors stop.
 
 Follow [Reference diagnostics](../../rules/model-information.md#reference-diagnostics).
-Incoming analysis and intermediate deletion leaves retain warnings. The parent final candidate
+Incoming analysis and intermediate deletion batches retain warnings. The parent final candidate
 must resolve surviving Resource references and pass its scoped candidate guard before integration.
 Do not impose deletion ordering, a separate detach Task or reference repair as a prerequisite.
 Do not delete another resource or change surviving resources without authority.
@@ -120,26 +120,25 @@ and [IMPORT authority](../../rules/model-information.md#import-configuration-aut
 The [Model-only contract](../../rules/task-contract.md#model-only-import-operation-contract)
 defines exact pair/reference syntax and compatibility. Do not infer IDs or require pre-edits.
 
-The selected managed Worktree is required and serves as the transaction boundary. Follow
+Use a single managed Worktree for the parent and all its batches. Follow
 [Create and execute](../../../.agents/skills/worktree/SKILL.md#create-and-execute) for the parent.
 Keep the same parent Task selector through every operation and include all planned
-source/view paths and required direct consumers in its scope. The parent owns sequencing and
-stopping; the following leaves own their exact editing procedures:
+source/view paths and required direct consumers in its scope. The parent controls
+which registered sources to include in each batch.
 
 1. For an overall merge request, call [model-transfer](../../../.agents/skills/model-transfer/SKILL.md)
    with the registered pairs, then [model-retarget](../../../.agents/skills/model-retarget/SKILL.md)
    with registered references, then [model-delete](../../../.agents/skills/model-delete/SKILL.md)
-   with the normalized sources one Resource at a time. For deletion, register every
-   source and related reference/detach repair in one parent. The parent LLM chooses the
-   next Resource, calls model-delete for its investigation/registered repairs/removal/raw
-   save, and reads the result before deciding the next action. An explicitly
-   requested single leaf returns after that operation. No per-step reapproval for an
-   already requested overall integration.
-2. Each successful leaf may save raw sources in the worktree, leaving an unfinished
-   intermediate Model. Stop on failure and retain prior successful saves and the managed
-   parent Task status. Never auto-rollback the whole workflow.
-3. Only after all leaves complete, use existing prepare_generation/validate_generation/publish_generation to prepare,
-   validate and save the required views. Generation does not decide merge completeness.
+   with the normalized sources together. For deletion, register all source addresses and
+   related reference/detach repairs in that same parent. Use all registered sources
+   by default or select an explicit subset for a batch. Inspect incoming references
+   together and include registered changes to surviving consumers in the batch.
+2. Validate and publish the complete selected service candidates as one raw source
+   transaction. A failed batch rolls back its own writes and retains earlier successful
+   batches and the running parent Task.
+3. After all batches succeed, use existing prepare_generation/validate_generation/publish_generation
+   to prepare, validate and save the required views once. Generation does not decide
+   operation completeness.
 4. Follow [Complete and integrate](../../../.agents/skills/worktree/SKILL.md#complete-and-integrate)
    for the running parent. Incomplete deletions reject finalize before commit preparation.
    Final differences must prove complete transfer/removal across every source service, declared retargets,
@@ -152,15 +151,12 @@ final check retains the private commit/worktree without merge, automatic regener
 amend or loop retry by default. For model-delete, explicitly repair under the existing
 authority in the same parent and call finalization again after the correction; retain the earlier candidate
 commit and revalidate the new candidate. Never merge a failed candidate. This repair
-retry is distinct from forbidden per-Resource final validation. Report leaf saves and
-final validation/integration separately.
+retry is distinct from forbidden per-Resource final validation. Report saved batches and the
+parent final validation and integration.
 
-"One Resource at a time" means sequential investigation, repair, deletion and raw save.
-It never means independent Tasks/Worktrees/Commits/Merges. One parent owns permissions,
-source set, scope, leaf results, final generation, validation, merge and cleanup.
-Python supplies atomic APIs and rejects incomplete/invalid candidates; it never loops
-over sources to perform edits or chooses repair methods. No new execution engine exists.
-Do not enter the infrastructure branch below. /import separately permits acquired add/refresh/replace after its own Human selection; it does not authorize these Model-only operations.
+The LLM selects registered Resources and repair positions. The shared Model APIs
+validate the supplied candidates and publish the exact source changes. The parent
+owns one generation phase and one final validation, integration and cleanup.
 
 ## Check applicability and finish point first
 

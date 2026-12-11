@@ -7,15 +7,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+import json
 import shutil
+from collections import Counter
 from unittest.mock import patch
 
 import pytest
 import task_contract_core as tasks
 from model.adapters.task import source_write_context
+from model.cli import main
 from model.core import entries
-from model.operations import verify_model_operation
-from model.sources import load_model
+from model.format import split
+from model.operations import delete_resources, verify_model_operation
+from model.sources import load_model, raw_model
 from support.import_model_fixtures import (
     dependency_contract,
     dependency_fixture,
@@ -34,6 +38,8 @@ from support.resource_delete_fixtures import (
 )
 from utils.function_wrapper import BoundCallback as _bind_framework_callback
 
+from model import dependency_index, references
+
 if not __debug__:
     raise SystemExit("Focused checks require assertions; run without -O")
 
@@ -41,12 +47,30 @@ if not __debug__:
 @pytest.mark.parametrize("multiple", [False, True])
 def check_ten_deletions(tmp_path, multiple):
     before, after = tmp_path / "before", tmp_path / "after"
+    sequential = tmp_path / "sequential"
     sources = fixture(before, multiple)
     shutil.copytree(before, after)
     operation = tasks.model_operation(contract(sources))
     assert len(operation.delete_sources) == 10
+    shutil.copytree(before, sequential)
     for address in sources:
-        save(deletion(after, address))
+        save(deletion(sequential, address))
+    for env, target, service in operation.source_scopes:
+        path = after / "model" / env / target / (service + ".properties")
+        prefix = "/".join((env, target, service)) + "/"
+        ids = [
+            address.rsplit("/", 1)[1]
+            for address in sources
+            if address.startswith(prefix)
+        ]
+        save(delete_resources(raw_model(path), ids))
+    assert {
+        path.relative_to(after): path.read_bytes()
+        for path in (after / "model").rglob("*.properties")
+    } == {
+        path.relative_to(sequential): path.read_bytes()
+        for path in (sequential / "model").rglob("*.properties")
+    }
     verify_model_operation(before, after, operation, changed(before, after))
     missing = tasks.model_operation(contract(["stg/cde/service-a/999"]))
     with pytest.raises(ValueError, match="existing source"):
@@ -72,6 +96,144 @@ def check_ten_deletions(tmp_path, multiple):
             current.authoritative["desired.service." + service + ".serviceId"]
             == service
         )
+
+
+def check_delete_resources_preserves_parts_and_raw_bytes(tmp_path):
+    fixture(tmp_path)
+    entrance = tmp_path / "model/stg/cde/service-a.properties"
+    values = dict(raw_model(entrance).authoritative)
+    values["desired.row.001-001.document"] = '{"keep":false}'
+    values.update(
+        reference_fields(
+            "owned",
+            "desired.row.001-001.value",
+            "stg-001",
+            "stg/cde/service-a/003",
+            kind="Example.Resource",
+            prop="Example.Resource.Name",
+        )
+    )
+    parts = split(entrance, values, limit=15)
+    for path, text in parts.items():
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(
+            (text.replace("\n", "\r\n") + "# retained comment\r\n").encode()
+        )
+    snapshot = raw_model(entrance)
+    changed_parts = delete_resources(snapshot, ("001", "002", "003"))
+    assert len(changed_parts) == 3
+    assert entrance not in changed_parts
+    survivors = {
+        path: raw for path, raw in snapshot.files.items() if path not in changed_parts
+    }
+    for path, text in changed_parts.items():
+        assert text == "# model-format: 2\r\n# retained comment\r\n"
+        path.write_bytes(text.encode())
+    after = raw_model(entrance)
+    assert after.parts == snapshot.parts
+    assert all(after.files[path] == raw for path, raw in survivors.items())
+    assert after.authoritative["observed.row.004-001.value"] == "observed-004"
+    assert (
+        after.authoritative["desired.service.identity.lastAllocated"]
+        == values["desired.service.identity.lastAllocated"]
+    )
+    assert not any(
+        key.startswith("desired.reference.owned.") for key in after.authoritative
+    )
+
+
+def check_incoming_batch_groups_scopes_and_consumer_owners(tmp_path, capsys):
+    dependency_fixture(tmp_path)
+    a = tmp_path / "model/stg/cde/service-a.properties"
+    b = a.with_name("service-b.properties")
+    c = a.with_name("service-c.properties")
+    producer = dict(raw_model(b).authoritative)
+    producer.update(
+        resource_values(
+            "001", "ServiceB.Resource", "same-fixed-id", "IMPORT", [("Name", "b")]
+        )
+    )
+    producer["desired.service.identity.lastAllocated"] = '{"ServiceB.Resource":2}'
+    producer.update(
+        reference_fields(
+            "unresolved",
+            "desired.row.001-001.value",
+            "b",
+            "stg/cde/service-a/999",
+        )
+    )
+    write_model(b, producer)
+    c_values = dict(raw_model(a).authoritative)
+    c_values.pop("desired.service.service-a.serviceId")
+    c_values["desired.service.service-c.serviceId"] = "service-c"
+    c_values.pop("desired.service.service-a.ownedCatalogResourceTypes")
+    c_values["desired.service.service-c.ownedCatalogResourceTypes"] = (
+        "ServiceA.Resource"
+    )
+    c_values = {
+        key: raw
+        for key, raw in c_values.items()
+        if not key.startswith("desired.reference.")
+    }
+    c_values["desired.deployment.templateBucket"] = "[a](./service-a.md#producer)"
+    c_values["desired.row.003-001.document"] = (
+        '{"nested":["[b](service-b.md#same-fixed-id)"]}'
+    )
+    write_model(c, c_values)
+    calls = Counter()
+    with (
+        patch.object(
+            dependency_index,
+            "change_consumers",
+            wraps=dependency_index.change_consumers,
+        ) as indexed,
+        patch.object(references, "usages", wraps=references.usages) as extracted,
+    ):
+        assert (
+            main(
+                [
+                    "incoming",
+                    str(a),
+                    "001",
+                    "003",
+                    "--producer",
+                    str(b),
+                    "001",
+                    "--producer",
+                    str(b),
+                    "002",
+                ]
+            )
+            == 0
+        )
+        calls.update(call.args[0].scope.path for call in extracted.call_args_list)
+    assert indexed.call_count == 1
+    assert calls == {a: 1, b: 1}
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "incomplete"
+    assert any(warning["reference"] == "unresolved" for warning in result["warnings"])
+    grouped = result["references"]
+    assert set(grouped) == {
+        "stg/cde/service-a/001",
+        "stg/cde/service-a/003",
+        "stg/cde/service-b/001",
+        "stg/cde/service-b/002",
+    }
+    assert grouped["stg/cde/service-a/003"] == []
+    assert {
+        record["classification"] for record in grouped["stg/cde/service-a/001"]
+    } == {
+        "deleted-resource",
+        "retained-setting",
+    }
+    (record,) = grouped["stg/cde/service-b/001"]
+    assert (
+        record["classification"] == "retained-resource"
+        and record["pointer"] == "/nested/0"
+    )
+    assert record["source"]["file"] == str(c)
+    assert main(["incoming", str(a), "001"]) == 0
+    assert isinstance(json.loads(capsys.readouterr().out)["references"], list)
 
 
 @pytest.mark.parametrize(

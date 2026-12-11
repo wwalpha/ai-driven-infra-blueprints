@@ -18,6 +18,7 @@ from model.format import owner, patch, validate_blocks
 from model.identity import COUNTERS, allocate, preserve_allocation
 from model.pull_review import build
 from model.references import incoming as reference_incoming
+from model.references import incoming_many
 from model.sources import (
     candidate_source_sets,
     candidate_sources,
@@ -96,15 +97,23 @@ def edit_candidates(args, root):
         task = _imports_task_contract.task_snapshot(root, task_file, live=True)
         operation = model_operation(task.text)
         if operation is not None:
-            if len(scopes) != 1:
+            if operation.action == "model-delete":
+                if not identities <= operation.scopes:
+                    raise ValueError(
+                        "Model candidate is outside the authorized service set"
+                    )
+            elif len(scopes) != 1:
                 raise ValueError("dedicated Model operation requires one service")
             with task_adapter.source_write_context(
                 root, task_file, snapshot=task
             ) as context:
-                before = raw_model(scopes[0].path, context.snapshot)
+                baselines = [raw_model(scope, context.snapshot) for scope in scopes]
                 sources = candidate_source_sets(
-                    root, args.candidate, (before,), reads=context.snapshot
+                    root, args.candidate, baselines, reads=context.snapshot
                 )
+                if operation.action == "model-delete":
+                    return publish_candidates(sources, context)
+                before = baselines[0]
                 plan = prepare_edit(before, sources[before.scope.path], context)
                 return publish_edit(plan, context)
         with task_adapter.edit_write_context(
@@ -115,6 +124,56 @@ def edit_candidates(args, root):
                 root, args.candidate, baselines, reads=context.snapshot
             )
             return publish_candidates(sources, context)
+
+
+def incoming_references(args):
+    warnings = []
+    if len(args.resource) == 1 and not args.producer:
+        snapshot = load_model(args.model)
+        records = reference_incoming(snapshot, args.resource[0], warnings=warnings)
+        references = [
+            {"consumer": str(scope.path), **asdict(usage)} for scope, usage in records
+        ]
+    else:
+        first = scope_for(args.model)
+        requested = [(first, rid) for rid in args.resource]
+        requested.extend((scope_for(path), rid) for path, rid in args.producer)
+        target = first.root, first.environment, first.target
+        if any(
+            (scope.root, scope.environment, scope.target) != target for scope, _ in requested
+        ):
+            raise ValueError(
+                "incoming producers require the same repository, environment and target"
+            )
+        reads = FileReads()
+        snapshots = {
+            scope: raw_model(scope, reads) for scope in {scope for scope, _ in requested}
+        }
+        grouped = incoming_many(
+            ((snapshots[scope], rid) for scope, rid in requested),
+            reads,
+            warnings=warnings,
+        )
+        reads.verify()
+        references = {
+            address: [
+                {
+                    "consumer": str(record.scope.path),
+                    **asdict(record.usage),
+                    "classification": record.classification,
+                    "source": {"file": str(record.source[0]), "line": record.source[1]}
+                    if record.source
+                    else None,
+                }
+                for record in records
+            ]
+            for address, records in grouped.items()
+        }
+    return {
+        "status": "incomplete" if warnings else "complete",
+        "warnings": warnings,
+        "references": references,
+    }
 
 
 def execute(args):
@@ -178,17 +237,7 @@ def execute(args):
                     for path, text in render_model(snapshot, None).items()
                 }
             elif args.command == "incoming":
-                snapshot = load_model(args.model)
-                warnings = []
-                records = reference_incoming(snapshot, args.resource, warnings=warnings)
-                result = {
-                    "status": "incomplete" if warnings else "complete",
-                    "warnings": warnings,
-                    "references": [
-                        {"consumer": str(scope.path), **asdict(usage)}
-                        for scope, usage in records
-                    ],
-                }
+                result = incoming_references(args)
             elif args.command == "index":
                 result = {"indexedModels": len(dependency_index.rebuild(root))}
             elif args.command == "list":
