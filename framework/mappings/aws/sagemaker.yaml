@@ -251,8 +251,8 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: DefaultSpaceSettings.SpaceStorageSettings.DefaultEbsStorageSettings.MaximumEbsVolumeSizeInGb, normalize: typed}
       DefaultUserSettings.AutoMountHomeEFS:
-        model: {include: false}
-        display: {show: false, name: DefaultUserSettings.AutoMountHomeEFS}
+        model: {include: true}
+        display: {show: true, name: DefaultUserSettings.AutoMountHomeEFS}
         access: [read-write]
         aws: {getter: provider-sagemaker-domain, path: DefaultUserSettings.AutoMountHomeEFS, normalize: typed}
       DefaultUserSettings.CodeEditorAppSettings.AppLifecycleManagement.IdleSettings.IdleTimeoutInMinutes:

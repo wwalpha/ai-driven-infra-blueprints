@@ -196,7 +196,10 @@ def check_domain_home_efs(seed, root):
         rendered = markdown_for(
             design, saved.values, root, definitions_root=definitions
         )
-        assert auto_mount not in rendered
+        if value in {None, "Disabled"}:
+            assert f"| {auto_mount} | `Enabled` |" in rendered
+        else:
+            assert auto_mount not in rendered
         if value is None:
             assert property_name not in rendered
         else:
