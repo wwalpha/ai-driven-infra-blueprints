@@ -232,6 +232,13 @@ def check_v3_registry():
     }
     assert sum(map(len, tgw_properties.values())) == 18
     baseline_properties = deepcopy(properties)
+    auto_mount = baseline_properties["sagemaker"]["SageMaker.Domain"][
+        "DefaultUserSettings.AutoMountHomeEFS"
+    ]
+    assert auto_mount["model"]["include"] is True
+    assert auto_mount["display"]["show"] is True
+    auto_mount["model"]["include"] = False
+    auto_mount["display"]["show"] = False
     home_efs = baseline_properties["sagemaker"]["SageMaker.Domain"].pop(
         "HomeEfsFileSystemCreation"
     )
