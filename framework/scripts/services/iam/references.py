@@ -63,6 +63,11 @@ REFERENCES = ReferenceTables(
             ),
             ("StringEquals.kms:EncryptionContext:aws:s3:arn", "", ("S3.Bucket", "Arn")),
             (
+                "StringEquals.kms:EncryptionContext:SecretARN",
+                "",
+                ("SecretsManager.Secret", "Arn"),
+            ),
+            (
                 "StringLike.kms:EncryptionContext:SecretARN",
                 "",
                 ("SecretsManager.Secret", "Arn"),

@@ -1502,6 +1502,7 @@ def test_route53_query_logging_rejects_log_group_getatt_with_suffix(models):
         ("ArnLike", "aws:SourceArn", "S3.Bucket"),
         ("ArnLike", "aws:SourceArn", "SecretsManager.Secret"),
         ("StringEquals", "kms:EncryptionContext:aws:s3:arn", "S3.Bucket"),
+        ("StringEquals", "kms:EncryptionContext:SecretARN", "SecretsManager.Secret"),
         ("StringLike", "kms:EncryptionContext:SecretARN", "SecretsManager.Secret"),
     ],
 )
@@ -1559,6 +1560,31 @@ def test_iam_condition_arn_contract_and_comparison(
             assert not (
                 REFERENCES.import_targets(field.replace(operator, "UnknownOperator"))
                 or {}
+            )
+
+
+@pytest.mark.parametrize("operator", ["StringEquals", "StringLike"])
+def test_kms_key_policy_secret_arn_contract_and_comparison(models, operator):
+    kind = "KMS.Key"
+    producer = "SecretsManager.Secret"
+    resource(models, "producer", producer, attribute="Id")
+    resolver = Resolver(models)
+    inputs = comparison(models, ("producer",))
+    secret = ResourceReference({"$resource": ["producer", "001"], "$attribute": "Id"})
+    key = f"Condition.{operator}.kms:EncryptionContext:SecretARN"
+    for statement in ("Statement", "Statement[]"):
+        for values in ("", "[]"):
+            path = f"KeyPolicy.{statement}.{key}{values}"
+            field = f"{kind}.{path}"
+            assert REFERENCES.import_targets(field) == {producer: ("Arn",)}
+            resolver.validate_attribute(producer, "Id", field=field)
+            assert inputs.reference_same(secret, secret, kind, path) is True
+            for bad_kind, bad_attribute in (("S3.Bucket", "Arn"), (producer, "Name")):
+                with pytest.raises(ValueError):
+                    resolver.validate_attribute(bad_kind, bad_attribute, field=field)
+            assert (
+                REFERENCES.import_targets(field.replace("SecretARN", "SecretVersionId"))
+                is None
             )
 
 

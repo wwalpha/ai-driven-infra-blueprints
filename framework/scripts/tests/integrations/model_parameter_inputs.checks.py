@@ -324,13 +324,27 @@ def check_logical_secret_end_to_end(tmp_path):
         )
         save(producer, first)
         node = reference("SecretsManager_Secret_001", "Id")
+        context_key = "kms:EncryptionContext:SecretARN"
         document = {
             "Statement": [
                 {
                     "Effect": "Allow",
                     "Action": "secretsmanager:GetSecretValue",
                     "Resource": node,
-                }
+                },
+                {
+                    "Effect": "Allow",
+                    "Action": "kms:Decrypt",
+                    "Resource": "*",
+                    "Condition": {
+                        "StringEquals": {context_key: node},
+                        "StringLike": {
+                            context_key: (
+                                "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:first-*"
+                            )
+                        },
+                    },
+                },
             ]
         }
         policy["desired.row.001-002.document"] = json.dumps(document)
@@ -359,9 +373,10 @@ def check_logical_secret_end_to_end(tmp_path):
             "value": policy["desired.row.001-002.value"],
             "document": json.dumps(document),
         }
-        desired = inputs.prepare_value(
+        statements = inputs.prepare_value(
             "iam", row, "IAM.ManagedPolicy", stack="consumer", row_id="001-002"
-        ).require_value()["Statement"][0]["Resource"]
+        ).require_value()["Statement"]
+        desired = statements[0]["Resource"]
         same = inputs.evaluate("producer", {"Ref": "Resource001"})
         other = inputs.evaluate("producer", {"Ref": "Resource002"})
         imported = inputs.evaluate("consumer", {"Fn::ImportValue": "ExampleKmsKeyArn"})
@@ -386,6 +401,31 @@ def check_logical_secret_end_to_end(tmp_path):
                 path,
             )
             is None
+        )
+        context_ref = statements[1]["Condition"]["StringEquals"][context_key]
+        stack_output = inputs.evaluate(
+            "consumer",
+            {
+                "Fn::GetStackOutput": {
+                    "StackName": "producer",
+                    "OutputName": "Reference",
+                }
+            },
+        )
+        condition_path = (
+            f"PolicyDocument.Statement[].Condition.StringEquals.{context_key}"
+        )
+        assert (
+            inputs.reference_same(
+                context_ref, stack_output, "IAM.ManagedPolicy", condition_path
+            )
+            is True
+        )
+        assert (
+            inputs.reference_same(
+                context_ref, other, "IAM.ManagedPolicy", condition_path
+            )
+            is False
         )
         rotation, rotation_values = resource(
             tmp_path,

@@ -16,6 +16,15 @@ REFERENCES = ReferenceTables(
     import_properties={
         "KMS.Alias.TargetKeyId": (("KMS.Key",), None),
     },
+    special_properties={
+        f"KMS.Key.KeyPolicy.Statement{statement}.Condition.{operator}.kms:EncryptionContext:SecretARN{values}": (
+            "SecretsManager.Secret",
+            "Arn",
+        )
+        for operator in ("StringEquals", "StringLike")
+        for statement in ("", "[]")
+        for values in ("", "[]")
+    },
     arn_shapes={
         "KMS.Key": (
             "KeyId",
