@@ -147,17 +147,17 @@ resourceTypes:
         aws: {getter: provider-datazone-connection, path: ConnectionId, normalize: typed}
       AwsLocation.AccessRole:
         model: {include: false}
-        display: {show: false, name: AwsLocation.AccessRole}
+        display: {show: true, name: AwsLocation.AccessRole}
         access: [write-only]
         aws: {getter: sdk-datazone-connection, path: 'physicalEndpoints[].awsLocation.accessRole', normalize: typed, transform: unique}
       AwsLocation.AwsAccountId:
         model: {include: false}
-        display: {show: false, name: AwsLocation.AwsAccountId}
+        display: {show: true, name: AwsLocation.AwsAccountId}
         access: [write-only]
         aws: {getter: sdk-datazone-connection, path: 'physicalEndpoints[].awsLocation.awsAccountId', normalize: typed, transform: unique}
       AwsLocation.AwsRegion:
         model: {include: false}
-        display: {show: false, name: AwsLocation.AwsRegion}
+        display: {show: true, name: AwsLocation.AwsRegion}
         access: [write-only]
         aws: {getter: sdk-datazone-connection, path: 'physicalEndpoints[].awsLocation.awsRegion', normalize: typed, transform: unique}
       AwsLocation.IamConnectionId:
@@ -167,7 +167,7 @@ resourceTypes:
         aws: {getter: sdk-datazone-connection, path: 'physicalEndpoints[].awsLocation.iamConnectionId', normalize: typed, transform: unique}
       Configurations[].Classification:
         model: {include: false}
-        display: {show: false, name: 'Configurations[].Classification'}
+        display: {show: true, name: 'Configurations[].Classification'}
         access: [write-only]
         aws: {getter: sdk-datazone-connection, path: 'configurations[].classification', normalize: typed}
       Configurations[].Properties:
@@ -177,12 +177,12 @@ resourceTypes:
         aws: {getter: sdk-datazone-connection, path: 'configurations[].properties', normalize: typed}
       Description:
         model: {include: false}
-        display: {show: false, name: Description}
+        display: {show: true, name: Description}
         access: [read-write]
         aws: {getter: provider-datazone-connection, path: Description, normalize: typed}
       DomainIdentifier:
         model: {include: false}
-        display: {show: false, name: DomainIdentifier}
+        display: {show: true, name: DomainIdentifier}
         access: [write-only, create-only]
         aws: {getter: sdk-datazone-connection, path: domainId, normalize: typed}
       EnableTrustedIdentityPropagation:
@@ -197,12 +197,12 @@ resourceTypes:
         aws: {getter: sdk-datazone-connection, path: environmentId, normalize: typed}
       Name:
         model: {include: false}
-        display: {show: false, name: Name}
+        display: {show: true, name: Name}
         access: [create-only]
         aws: {getter: provider-datazone-connection, path: Name, normalize: typed}
       ProjectIdentifier:
         model: {include: false}
-        display: {show: false, name: ProjectIdentifier}
+        display: {show: true, name: ProjectIdentifier}
         access: [write-only, create-only]
         aws: {getter: sdk-datazone-connection, path: projectId, normalize: typed}
       Props.AmazonQProperties.AuthMode:
@@ -232,7 +232,7 @@ resourceTypes:
         aws: {getter: sdk-datazone-connection, path: 'physicalEndpoints[].glueConnection.athenaProperties', normalize: typed, transform: unique}
       Props.GlueProperties.GlueConnectionInput.AuthenticationConfiguration.AuthenticationType:
         model: {include: false}
-        display: {show: false, name: Props.GlueProperties.GlueConnectionInput.AuthenticationConfiguration.AuthenticationType}
+        display: {show: true, name: Props.GlueProperties.GlueConnectionInput.AuthenticationConfiguration.AuthenticationType}
         access: [write-only]
         aws: {getter: sdk-datazone-connection, path: 'physicalEndpoints[].glueConnection.authenticationConfiguration.authenticationType', normalize: typed,
           transform: unique}
@@ -268,7 +268,7 @@ resourceTypes:
           classification: local_metadata
       Props.GlueProperties.GlueConnectionInput.AuthenticationConfiguration.KmsKeyArn:
         model: {include: false}
-        display: {show: false, name: Props.GlueProperties.GlueConnectionInput.AuthenticationConfiguration.KmsKeyArn}
+        display: {show: true, name: Props.GlueProperties.GlueConnectionInput.AuthenticationConfiguration.KmsKeyArn}
         access: [write-only]
         source:
           kind: model
@@ -354,7 +354,7 @@ resourceTypes:
         aws: {getter: sdk-datazone-connection, path: 'physicalEndpoints[].glueConnection.connectionProperties', normalize: typed, transform: unique}
       Props.GlueProperties.GlueConnectionInput.ConnectionType:
         model: {include: false}
-        display: {show: false, name: Props.GlueProperties.GlueConnectionInput.ConnectionType}
+        display: {show: true, name: Props.GlueProperties.GlueConnectionInput.ConnectionType}
         access: [write-only]
         aws: {getter: sdk-datazone-connection, path: 'physicalEndpoints[].glueConnection.connectionType', normalize: typed, transform: unique}
       Props.GlueProperties.GlueConnectionInput.Description:
@@ -374,7 +374,7 @@ resourceTypes:
           classification: local_metadata
       Props.GlueProperties.GlueConnectionInput.Name:
         model: {include: false}
-        display: {show: false, name: Props.GlueProperties.GlueConnectionInput.Name}
+        display: {show: true, name: Props.GlueProperties.GlueConnectionInput.Name}
         access: [write-only]
         aws: {getter: sdk-datazone-connection, path: 'physicalEndpoints[].glueConnection.name', normalize: typed, transform: unique}
       Props.GlueProperties.GlueConnectionInput.PhysicalConnectionRequirements.AvailabilityZone:
@@ -385,13 +385,13 @@ resourceTypes:
           transform: unique}
       Props.GlueProperties.GlueConnectionInput.PhysicalConnectionRequirements.SecurityGroupIdList[]:
         model: {include: false}
-        display: {show: false, name: 'Props.GlueProperties.GlueConnectionInput.PhysicalConnectionRequirements.SecurityGroupIdList[]'}
+        display: {show: true, name: 'Props.GlueProperties.GlueConnectionInput.PhysicalConnectionRequirements.SecurityGroupIdList[]'}
         access: [write-only]
         aws: {getter: sdk-datazone-connection, path: 'physicalEndpoints[].glueConnection.physicalConnectionRequirements.securityGroupIdList[]', normalize: typed,
           transform: unique}
       Props.GlueProperties.GlueConnectionInput.PhysicalConnectionRequirements.SubnetId:
         model: {include: false}
-        display: {show: false, name: Props.GlueProperties.GlueConnectionInput.PhysicalConnectionRequirements.SubnetId}
+        display: {show: true, name: Props.GlueProperties.GlueConnectionInput.PhysicalConnectionRequirements.SubnetId}
         access: [write-only]
         aws: {getter: sdk-datazone-connection, path: 'physicalEndpoints[].glueConnection.physicalConnectionRequirements.subnetId', normalize: typed, transform: unique}
       Props.GlueProperties.GlueConnectionInput.PhysicalConnectionRequirements.SubnetIdList[]:
@@ -422,7 +422,7 @@ resourceTypes:
           classification: local_metadata
       Props.GlueProperties.GlueConnectionInput.ValidateForComputeEnvironments[]:
         model: {include: false}
-        display: {show: false, name: 'Props.GlueProperties.GlueConnectionInput.ValidateForComputeEnvironments[]'}
+        display: {show: true, name: 'Props.GlueProperties.GlueConnectionInput.ValidateForComputeEnvironments[]'}
         access: [write-only]
         source:
           kind: model
@@ -617,7 +617,7 @@ resourceTypes:
         aws: {getter: sdk-datazone-connection, path: props.workflowsServerlessProperties, normalize: typed}
       Scope:
         model: {include: false}
-        display: {show: false, name: Scope}
+        display: {show: true, name: Scope}
         access: [write-only, create-only]
         aws: {getter: sdk-datazone-connection, path: scope, normalize: typed}
   DataZone.DataSource:

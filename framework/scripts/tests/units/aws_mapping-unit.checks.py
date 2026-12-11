@@ -392,6 +392,32 @@ def check_v3_registry():
     del definitions["quicksight"]["group-namespace"]
     del metadata["quicksight"]["GETTERS"]["group-namespace"]
     metadata["quicksight"]["RESOURCE_TYPES"].remove("QuickSight.Group")
+    connection = baseline_properties["datazone"]["DataZone.Connection"]
+    glue_input = "Props.GlueProperties.GlueConnectionInput."
+    connection_settings = {
+        "AwsLocation.AccessRole",
+        "AwsLocation.AwsAccountId",
+        "AwsLocation.AwsRegion",
+        "Configurations[].Classification",
+        "Description",
+        "DomainIdentifier",
+        "Name",
+        "ProjectIdentifier",
+        glue_input + "AuthenticationConfiguration.AuthenticationType",
+        glue_input + "AuthenticationConfiguration.KmsKeyArn",
+        glue_input + "ConnectionType",
+        glue_input + "Name",
+        glue_input + "PhysicalConnectionRequirements.SecurityGroupIdList[]",
+        glue_input + "PhysicalConnectionRequirements.SubnetId",
+        glue_input + "ValidateForComputeEnvironments[]",
+        "Scope",
+    }
+    assert not any(item["model"]["include"] for item in connection.values())
+    assert {
+        name for name, item in connection.items() if item["display"]["show"]
+    } == connection_settings
+    for name in connection_settings:
+        connection[name]["display"]["show"] = False
     domain_id = baseline_properties["datazone"]["DataZone.Domain"]["Id"]["aws"]
     assert domain_id == {
         "getter": "sdk-datazone-domain",

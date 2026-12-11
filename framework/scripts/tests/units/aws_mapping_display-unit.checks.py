@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import aws_mapping_display as display
 import sync_views
 from model.display import display_rows
+from model.render import generate_markdown
 from services.codepipeline.display import (
     pipeline_display_rows,
     pipeline_rows,
@@ -20,6 +21,11 @@ from support.aws_mapping_display_fixtures import (
     Path,
     patch,
     sys,
+)
+from support.model_reference_fixtures import (
+    FRAMEWORK,
+    project_configuration,
+    resource_values,
 )
 
 if not __debug__:
@@ -119,6 +125,43 @@ def test_codebuild_project_id_is_hidden_only_from_display():
     ]
     assert display.selected_rows(rows) == rows[:1]
     assert rows[1][2] == "`project-id`"
+
+
+def test_datazone_connection_renders_settings_and_hides_credentials(tmp_path):
+    project_configuration(tmp_path)
+    kind = "DataZone.Connection"
+    _, values = resource_values(tmp_path, "datazone", kind, attribute="Name")
+    glue = "Props.GlueProperties.GlueConnectionInput."
+    auth = glue + "AuthenticationConfiguration."
+    visible = {
+        "Name": "example-connection",
+        "Description": "Example connection settings",
+        "Scope": "PROJECT",
+        glue + "ConnectionType": "JDBC",
+        auth + "AuthenticationType": "BASIC",
+        glue + "PhysicalConnectionRequirements.SubnetId": "subnet-0123456789abcdef0",
+    }
+    hidden = {
+        "ConnectionId": "synthetic-hidden-id",
+        "Configurations[].Properties": '{"token":"synthetic-hidden-config"}',
+        glue + "ConnectionProperties": '{"PASSWORD":"synthetic-hidden-map"}',
+        auth + "BasicAuthenticationCredentials.Password": "synthetic-hidden-password",
+        auth + "OAuth2Properties.OAuth2Credentials.AccessToken": "synthetic-hidden-token",
+        auth + "SecretArn": "synthetic-hidden-secret-arn",
+    }
+    for number, (field, value) in enumerate((visible | hidden).items(), 1):
+        row = f"desired.row.001-{number:03d}."
+        values[row + "property"] = f"{kind}.{field}"
+        values[row + "value"] = f"`{value}`"
+        values[row + "comment"] = "合成設定"
+
+    path = tmp_path / "docs/designs/qa/team/datazone.md"
+    markdown = generate_markdown(path, values, FRAMEWORK)
+    for field, value in visible.items():
+        assert f"| {field} | `{value}` |" in markdown
+    for field in hidden:
+        assert field.replace("[]", "[1]") not in markdown
+    assert "synthetic-hidden-" not in markdown
 
 
 def check_indexed_mapping():

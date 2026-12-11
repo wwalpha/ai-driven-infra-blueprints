@@ -275,13 +275,11 @@ def catalog_properties(
                 definition["model"]["include"],
                 definition["display"]["show"],
             )
-            if (
-                type(include) is not bool
-                or type(show) is not bool
-                or show
-                and not include
-            ):
-                raise ValueError("boolean include/show required; show requires include")
+            if type(include) is not bool or type(show) is not bool:
+                raise ValueError("boolean include/show required")
+            # Connection Views use authored settings even without AWS acquisition.
+            if show and not include and resource != "DataZone.Connection":
+                raise ValueError("show requires include: " + key)
             name = text(definition["display"]["name"], key + " name")
             if name in names:
                 raise ValueError("display name collision: " + name)
