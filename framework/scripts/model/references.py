@@ -701,7 +701,7 @@ def diagnose(
 
 @dataclass(frozen=True)
 class IncomingReference:
-    scope: source_models.Scope
+    scope: "source_models.Scope"
     usage: Usage
     classification: str
     source: tuple | None
