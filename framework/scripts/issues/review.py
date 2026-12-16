@@ -20,6 +20,7 @@ from model.validations.naming import (
 )
 from services.registry import REGISTRY
 from task_contract_core import safe_path
+from utils.project_targets import effective_environment
 from utils.yaml_format import yaml_read
 
 from .integrity import selected_scope
@@ -234,7 +235,6 @@ def component_facts(artifact, name):
     values = {
         component: target[key]
         for component, key in (
-            ("environment", "environment"),
             ("account_id", AWS_ACCOUNT_ID_KEY),
             ("region", AWS_REGION_KEY),
             ("target_alias", "alias"),
@@ -242,6 +242,16 @@ def component_facts(artifact, name):
         )
         if isinstance(target.get(key), str) and target[key]
     }
+    # A naming override cannot confirm an imported name. Explicit Human facts still apply.
+    imported_override = (
+        name.get("resourceMode") == RESOURCE_MODE_IMPORT and "envAlias" in target
+    )
+    if (
+        not imported_override
+        and isinstance(target.get("environment"), str)
+        and target["environment"]
+    ):
+        values["environment"] = effective_environment(target)
     conflicts = set()
     for confirmation in artifact["human_confirmations"]["confirmations"]:
         if confirmation["service"] != name["service"] or confirmation["scope"] != {

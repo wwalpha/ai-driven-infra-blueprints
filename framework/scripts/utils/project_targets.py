@@ -19,6 +19,16 @@ class DeployContextError(RuntimeError):
     pass
 
 
+def effective_environment(target: dict) -> str:
+    """Resolve the naming/IaC value without changing the target identity."""
+    if "envAlias" not in target:
+        return target["environment"]
+    value = target["envAlias"]
+    if not isinstance(value, str) or not LOWER_KEBAB_PATTERN.fullmatch(value):
+        raise DeployContextError("envAlias must be a non-empty lower-kebab-case string")
+    return value
+
+
 def select_target(topology, environment, account_id=None, alias=None):
     if bool(account_id) == bool(alias):
         raise DeployContextError("exactly one of AWS account ID or alias is required")
@@ -73,6 +83,8 @@ def select_target(topology, environment, account_id=None, alias=None):
         AWS_REGION_KEY: region,
         IAC_ENGINE_KEY: engine,
     }
+    if "envAlias" in target:
+        resolved["envAlias"] = effective_environment(target)
     if alias:
         resolved["alias"] = alias
     for field in (AWS_EXECUTION_ACCOUNT_ID_KEY, "awsProfile"):
@@ -101,6 +113,7 @@ def load_target(
     target = select_target(topology, environment, account_id, alias)
     if not include_naming:
         target.pop("environment")
+        target.pop("envAlias", None)
         target.pop("suffix")
     return target
 

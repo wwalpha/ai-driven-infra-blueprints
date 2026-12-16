@@ -50,6 +50,7 @@ Ask only one question per response in the following order. Do not present multip
 7. Confirm optional AWS profiles for each target one at a time. They may be omitted if unnecessary; continue initialization even when unset
 8. Confirm optional AWS execution account IDs (`awsExecutionAccountId`) for each target one at a time. When omitted, authenticate against `awsAccountId`
 9. Confirm optional naming suffixes for each target one at a time. Omit for targets not needing them; when specified, use confirmed non-empty lower-kebab-case strings
+10. Confirm optional `envAlias` for AWS naming and IaC inputs for each new target individually. Continue without it if omitted
 
 Explain that Environment IDs and aliases use lower-kebab-case, AWS account IDs are 12 digits, and IaC engine is `cloudformation` or `terraform`. Use only aliases entered by the human; do not have fixed candidates such as `cde` or `non-cde`.
 
@@ -76,6 +77,7 @@ Before file changes, confirm the following.
 - At least 1 target exists
 - Environment IDs are lower-kebab-case
 - AWS account IDs are 12 digits
+- Optional `envAlias` must be a confirmed non-empty lower-kebab-case string. Reject empty strings, `null`, `UNSET` and malformed values. Never copy another target's value
 - Optional AWS execution account IDs are strings of 12 ASCII digits. Keep IaC engines consistent also across targets with the same environment/execution account. Do not automatically switch authentication or connect to AWS in this task
 - AWS regions are non-empty
 - IaC engine is `cloudformation` or `terraform`
@@ -112,6 +114,7 @@ Create `project.json` at repository root from human-confirmed values. Use UTF-8,
   "targets": [
     {
       "environment": "<confirmed-environment-id>",
+      "envAlias": "<confirmed-optional-env-alias>",
       "alias": "<confirmed-optional-alias>",
       "awsAccountId": "<confirmed-12-digit-account-id>",
       "awsExecutionAccountId": "<confirmed-optional-12-digit-execution-account-id>",
@@ -125,6 +128,7 @@ Create `project.json` at repository root from human-confirmed values. Use UTF-8,
 ```
 
 For targets without aliases, omit the `alias` key itself. Record only confirmed initialization values; do not include `UNSET`, background, purpose, account roles, or design decisions.
+Omit the `envAlias` key when unspecified. Keep `environment` for selection and paths. Changes to an existing target's `envAlias` require an explicit [migration](../../rules/project-configuration.md#topology).
 For targets without suffixes, omit the `suffix` key itself. Use suffixes only in patterns containing `{{suffix}}` according to `framework/rules/aws-resource-naming.md`.
 For targets without AWS execution account IDs, omit the `awsExecutionAccountId` key itself. Retain `awsAccountId` for selectors and paths.
 For targets without AWS profiles, omit the `awsProfile` key itself. Do not record credentials.

@@ -16,6 +16,7 @@ from model.files import read_model
 from model.sources import model_exists
 from utils.cloudformation.format import valid_stack_output_keys
 from utils.input_cache import input_is_file, input_select, input_text
+from utils.project_targets import effective_environment
 
 from .design import JAPANESE_TEXT_PATTERN, stack_design_files
 from .project import check_target_file
@@ -470,14 +471,16 @@ def check_cloudformation_environment_parameters(
             for entry in entries
             if entry.get("ParameterKey") == "Environment"
         ]
+        target = accounts.get((environment, target_directory), {})
+        expected = effective_environment({"environment": environment, **target})
         if requires_environment or environment_values:
             findings.check_file(
-                environment_values == [environment],
+                environment_values == [expected],
                 path,
-                f"CloudFormation Environment parameter must equal target environment: {findings.relative(path)}",
+                f"CloudFormation Environment parameter must equal target environment ({expected}): {findings.relative(path)}",
             )
         component = re.compile(
-            rf"(?<![a-z0-9]){re.escape(environment)}(?![a-z0-9])", re.IGNORECASE
+            rf"(?<![a-z0-9]){re.escape(expected)}(?![a-z0-9])", re.IGNORECASE
         )
         for entry in entries:
             value = entry.get("ParameterValue")

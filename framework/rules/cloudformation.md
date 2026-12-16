@@ -63,7 +63,7 @@ Before selecting additional rules, inspect relevant Model Resources, Stack place
 - Expose values in CloudFormation `Outputs` through logical resource references when required by other stacks or external contracts; do not add Outputs solely for observation synchronization. Generated ARNs are excluded from output collection and observed value persistence.
 - Place common templates without aliases in `infra/cloudformation/templates/` and alias-specific templates in `infra/cloudformation/templates/<alias>/`. Share templates for the same alias across environments; do not share across different aliases.
 - Place target-specific parameters in `infra/cloudformation/parameters/<environment>/<target-directory>/`. The target directory is the alias if present, otherwise AWS account ID.
-- When a template references `Environment`, declare it in template `Parameters` and set it to the target Environment ID from `project.json` in target-specific parameter files. Compose names in resource properties/tag values using `!Sub`, `!Join`, `!Ref`, etc., treating it like independent components such as AWS account IDs. Do not change confirmed complete names in detailed designs.
+- When a template references `Environment`, declare it in template `Parameters` and supply it exactly once in the target parameter file with the [effective environment](project-configuration.md#topology). With `environment=prod` and `envAlias=prd`, use `Environment=prd` under `parameters/prod/<target-directory>/`. Compose names in resource properties/tag values using `!Sub`, `!Join`, `!Ref`, etc., treating it like independent components such as AWS account IDs. Do not change confirmed complete names in detailed designs.
 
 ## Standalone IAM Role stacks
 
@@ -84,7 +84,8 @@ Before selecting additional rules, inspect relevant Model Resources, Stack place
 ## Environment composition and selection
 
 - `Environment` may be used in CloudFormation-supported conditions and environment-specific selection, including `Conditions`, Resource and Output `Condition`, `Fn::If`, `Fn::FindInMap`, `Fn::Select`, and `Fn::ForEach`, subject to CloudFormation syntax and placement constraints. Independent feature flags may be used when the design calls for them, but are not required solely to express environment differences.
-- Do not include target Environment ID as a name component in parameter values other than `Environment` (resource names, prefixes, suffixes, etc.) in target-specific parameter files. For example, compose `app-dev-role` inside templates from `Environment=dev` and `NamePrefix=app`. `NamePrefix=app-dev` is a violation regardless of `Environment` parameter presence. Do not hardcode complete names in templates or embed Environment in other parameters to append it twice.
+- Before migrating `envAlias`, check allowed values, Conditions and active branches, Mapping keys, resource names and each producer Export and consumer Import against the new parameter value. Confirm uniqueness and dependencies across affected stacks. Report unresolved or incompatible uses without automatically changing templates, Models or resources.
+- Do not include the effective environment as a name component in parameter values other than `Environment` (resource names, prefixes, suffixes, etc.) in target-specific parameter files. For example, compose `app-dev-role` inside templates from `Environment=dev` and `NamePrefix=app`. `NamePrefix=app-dev` is a violation regardless of `Environment` parameter presence. Do not hardcode complete names in templates or embed Environment in other parameters to append it twice.
 
 ## Cross-stack references
 

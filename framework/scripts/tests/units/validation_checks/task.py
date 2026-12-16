@@ -6,6 +6,7 @@ import json
 import os
 from contextlib import ExitStack as ExitStack
 from types import SimpleNamespace
+from unittest import TestCase
 from unittest.mock import patch as patch
 
 import model.importing.scope as _imports_model_importing_scope
@@ -15,6 +16,12 @@ from support.validator import MODULE, SCRIPT
 from support.validator import project as project
 from support.validator import write as write
 from utils.aws.identity import IdentityError
+from utils.project_targets import (
+    DeployContextError,
+    effective_environment,
+    load_target,
+    select_target,
+)
 
 
 def check_optional_alias_targets() -> None:
@@ -103,6 +110,27 @@ def check_optional_alias_targets() -> None:
                 assert any(
                     "duplicate target directory" in error for error in validator.errors
                 ), validator.errors
+
+        # Only naming inputs change. CLI selectors, paths and credentials stay identical.
+        write(root / "project.json", json.dumps(topology) + "\n")
+        connection = load_target(root, "dev", alias="cde")
+        named = [
+            dict(topology["targets"][0], envAlias="d-1", suffix="blue"),
+            dict(topology["targets"][1], envAlias="d-2"),
+            dict(topology["targets"][2], envAlias="sb"),
+        ]
+        write(root / "project.json", json.dumps(dict(topology, targets=named)) + "\n")
+        validator = MODULE.Validator(root)
+        validator.check_project_topology()
+        validator.check_initialized_paths()
+        assert not validator.errors, validator.errors
+        assert load_target(root, "dev", alias="cde") == connection
+        for alias, expected in (("cde", "d-1"), ("non-cde", "d-2")):
+            resolved = load_target(root, "dev", alias=alias, include_naming=True)
+            assert resolved["environment"] == "dev"
+            assert resolved["envAlias"] == effective_environment(resolved) == expected
+        with TestCase().assertRaisesRegex(DeployContextError, "exactly once"):
+            load_target(root, "d-1", alias="cde")
 
         # Each environment/alias may have its own suffix; paths and account identity stay intact.
         suffix_targets = [
@@ -204,6 +232,18 @@ def check_optional_alias_targets() -> None:
             "blue--green",
             "ｂｌｕｅ",
         ):
+            # Both topology validation and direct target resolution reject explicit invalid values.
+            invalid_alias = dict(topology["targets"][0], envAlias=invalid)
+            invalid_targets.append(
+                (
+                    [invalid_alias, *topology["targets"][1:]],
+                    "envAlias"
+                    if isinstance(invalid, str)
+                    else "values must be strings",
+                )
+            )
+            with TestCase().assertRaisesRegex(DeployContextError, "envAlias"):
+                select_target({"targets": [invalid_alias]}, "dev", alias="cde")
             invalid_targets.append(
                 (
                     [
@@ -235,7 +275,7 @@ def check_optional_alias_targets() -> None:
                     {**topology["targets"][0], "profile": "unsupported"},
                     *topology["targets"][1:],
                 ],
-                "optional alias/awsProfile/awsExecutionAccountId/suffix only",
+                "optional alias/awsProfile/awsExecutionAccountId/suffix/envAlias only",
             )
         )
         for targets, expected_error in invalid_targets:

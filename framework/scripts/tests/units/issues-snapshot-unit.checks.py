@@ -24,6 +24,7 @@ from issues.materials import naming_materials
 from issues.publication import render_snapshot, save_scan
 from issues.records import identifier
 from issues.review import (
+    component_facts,
     human_confirmations,
     naming_decision,
     review_names,
@@ -1720,6 +1721,47 @@ def check_naming_index_parses_duplicate_text_once():
         "changed-{{application}}",
         "prefix",
     )
+
+
+def check_environment_alias_naming(tmp_path):
+    """CREATE facts use the target override while Scan identity and IMPORT stay intact."""
+    data, name = decision_artifact(tmp_path, "EC2.VPC", "Name", "vpc-app-prd")
+    data["environment"] = "prod"
+    data["target"] = "cde"
+    data["naming_context"]["target_context"].update(envAlias="prd", suffix="blue")
+    stamp_naming_scan(data)
+    facts, conflicts = component_facts(data, name)
+    assert not conflicts
+    assert facts == dict(
+        environment="prd", account_id="123456789012", target_alias="cde", suffix="blue"
+    )
+    assert name["decision"]["status"] == "AUTO_PASS"
+    assert review_names(data) == []
+    assert (
+        naming_decision(data, dict(name, value="vpc-app-prod"))["status"]
+        == "VIOLATION_CANDIDATE"
+    )
+    imported = dict(name, value="vpc-app-prod", resourceMode="IMPORT")
+    assert naming_decision(data, imported)["status"] == "AUTO_PASS"
+    assert imported["value"] == "vpc-app-prod"
+    data["human_confirmations"]["confirmations"] = [
+        dict(
+            service="naming",
+            scope=dict(resource="001", property="Name"),
+            fact="environment=prod",
+        )
+    ]
+    assert component_facts(data, name)[1] == {"environment"}
+    assert naming_decision(data, name)["status"] == "REVIEW_REQUIRED"
+    assert naming_decision(data, imported)["status"] == "AUTO_PASS"
+    assert (
+        naming_decision(data, dict(imported, value="vpc-app-stg"))["status"]
+        == "VIOLATION_CANDIDATE"
+    )
+    data["human_confirmations"]["confirmations"].clear()
+    data["environment"] = "prd"
+    with pytest.raises(ValueError, match="target context"):
+        review_names(data)
 
 
 def check_target_and_naming_regressions(tmp_path):

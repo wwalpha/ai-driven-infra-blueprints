@@ -99,8 +99,8 @@ def multiple_target_naming_scan_review_save(tmp_path):
     project = json.loads(project_path.read_text(encoding="utf-8"))
     original = project["targets"][0]
     project["targets"] = [
-        dict(original, alias=alias, suffix=suffix)
-        for alias, suffix in (("cde", "p4x8r2"), ("non-cde", "skbm1r"))
+        dict(original, alias="cde", suffix="p4x8r2", envAlias="dv"),
+        dict(original, alias="non-cde", suffix="skbm1r"),
     ]
     project_path.write_text(json.dumps(project), encoding="utf-8")
     for alias, suffix in (("cde", "p4x8r2"), ("non-cde", "skbm1r")):
@@ -128,7 +128,12 @@ def multiple_target_naming_scan_review_save(tmp_path):
             (target["environment"], target["alias"], target["suffix"]),
             ("dev", alias, suffix),
         )
-        if alias == "non-cde":
+        # The override participates in Scan evidence only for its own target.
+        check.assertEqual(data["naming_context_id"], identifier(data["naming_context"]))
+        if alias == "cde":
+            check.assertEqual(target["envAlias"], "dv")
+        else:
+            check.assertNotIn("envAlias", target)
             name = next(
                 item
                 for item in data["naming"]["names"]

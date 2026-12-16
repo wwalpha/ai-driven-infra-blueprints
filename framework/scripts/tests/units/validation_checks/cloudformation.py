@@ -10,6 +10,11 @@ import model.render as _imports_model_render
 from support.validator import MODULE
 from support.validator import project as project
 from support.validator import write as write
+from utils.cloudformation.inputs import (
+    condition_active,
+    load_template_inputs,
+    resolve_value,
+)
 
 
 def _callback_check_cloudformation_yaml_rules_errors(root, template, /, yaml: str):
@@ -373,7 +378,96 @@ def _callback_check_cloudformation_environment_parameters_errors(
     return validator.errors
 
 
+def check_target_environment_parameter():
+    """Read the selected target from prod paths and evaluate the actual stack input."""
+    with project() as root:
+        target = dict(
+            environment="prod",
+            envAlias="prd",
+            awsAccountId="123456789012",
+            awsRegion="ap-northeast-1",
+            iacEngine="cloudformation",
+        )
+        write(
+            root / "project.json",
+            json.dumps(dict(projectName="app", targets=[target])) + "\n",
+        )
+        base = root / "infra/cloudformation"
+        template = base / "templates/role.yaml"
+        parameter = base / "parameters/prod/123456789012/role.json"
+        template.parent.mkdir(parents=True)
+        parameter.parent.mkdir(parents=True)
+        write(
+            template,
+            """Parameters:
+  Environment:
+    Type: String
+  NamePrefix:
+    Type: String
+    Default: app
+Conditions:
+  IsProd: !Equals [!Ref Environment, prd]
+Mappings:
+  Config:
+    prd:
+      Name: production
+Resources:
+  Bucket:
+    Type: AWS::S3::Bucket
+    Condition: IsProd
+    Properties:
+      BucketName: !FindInMap [Config, !Ref Environment, Name]
+Outputs:
+  Name:
+    Condition: IsProd
+    Value: !Ref Bucket
+    Export:
+      Name: !Sub 'Bucket-${Environment}'
+""",
+        )
+        valid = {"ParameterKey": "Environment", "ParameterValue": "prd"}
+        for entries, failure in (
+            ([], "must equal target environment"),
+            ([valid, valid], "must equal target environment"),
+            ([dict(valid, ParameterValue="prod")], "must equal target environment"),
+            (
+                [valid, dict(ParameterKey="NamePrefix", ParameterValue="app-PRD")],
+                "contains Environment component",
+            ),
+            ([valid, dict(ParameterKey="NamePrefix", ParameterValue="app-prod")], None),
+        ):
+            write(parameter, json.dumps(entries))
+            validator = MODULE.Validator(root)
+            validator.check_project_topology()
+            assert not validator.errors, validator.errors
+            validator.check_cloudformation_environment_parameters()
+            if failure:
+                assert any(failure in error for error in validator.errors), (
+                    validator.errors
+                )
+            else:
+                assert not validator.errors, validator.errors
+
+        document, params = load_template_inputs(
+            template, parameter, strict_parameters=True
+        )
+        output = document["Outputs"]["Name"]
+        assert condition_active(document, params, {}, output)
+        export = resolve_value(output["Export"]["Name"], params, {})
+        assert export == "Bucket-prd"
+        assert (
+            resolve_value(
+                {"Fn::ImportValue": {"Fn::Sub": "Bucket-${Environment}"}},
+                params,
+                {},
+                {export: "production"},
+            )
+            == "production"
+        )
+
+
 def check_cloudformation_environment_parameters() -> None:
+    check_target_environment_parameter()
     _state_check_cloudformation_environment_parameters_176 = _CallbackState()
     with project() as root:
         _state_check_cloudformation_environment_parameters_176.template = (

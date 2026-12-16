@@ -22,6 +22,7 @@ from model.impact import scope_diagnostic
 from utils.aws.identity import IdentityError, select_profile, validate_account_id
 from utils.input_cache import input_is_dir, input_is_file, input_text
 from utils.project_targets import LOWER_KEBAB_PATTERN as LOWER_KEBAB_PATTERN
+from utils.project_targets import DeployContextError, effective_environment
 
 from .terraform import root_directory
 
@@ -236,7 +237,13 @@ def check_project_topology(
     account_engines: dict[tuple[str, str], str] = {}
     execution_account_engines: dict[tuple[str, str], str] = {}
     required = {"environment", AWS_ACCOUNT_ID_KEY, AWS_REGION_KEY, IAC_ENGINE_KEY}
-    allowed = required | {"alias", "awsProfile", AWS_EXECUTION_ACCOUNT_ID_KEY, "suffix"}
+    allowed = required | {
+        "alias",
+        "awsProfile",
+        AWS_EXECUTION_ACCOUNT_ID_KEY,
+        "suffix",
+        "envAlias",
+    }
     for index, target_values in enumerate(targets, 1):
         findings.check(
             isinstance(target_values, dict), f"target {index} must be an object"
@@ -245,7 +252,7 @@ def check_project_topology(
             continue
         findings.check(
             required <= set(target_values) <= allowed,
-            f"target {index} must contain {sorted(required)} and optional alias/awsProfile/awsExecutionAccountId/suffix only",
+            f"target {index} must contain {sorted(required)} and optional alias/awsProfile/awsExecutionAccountId/suffix/envAlias only",
         )
         if not required <= set(target_values):
             continue
@@ -280,6 +287,11 @@ def check_project_topology(
                 findings.check(False, f"invalid AWS {label}: {target}")
             else:
                 findings.check(True, f"invalid AWS {label}: {target}")
+        try:
+            naming_environment = effective_environment(target_values)
+        except DeployContextError as error:
+            findings.check(False, f"{target}: {error}")
+            naming_environment = None
         if "suffix" in target_values:
             findings.check(
                 LOWER_KEBAB_PATTERN.fullmatch(target_values["suffix"]) is not None,
@@ -326,6 +338,8 @@ def check_project_topology(
                 "region": region,
                 "engine": engine,
             }
+            if "envAlias" in target_values and naming_environment is not None:
+                accounts[key]["envAlias"] = naming_environment
         environment_targets.setdefault(environment, []).append(target_values)
         account_key = (environment, account)
         previous_engine = account_engines.get(account_key)

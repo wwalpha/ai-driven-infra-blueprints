@@ -47,6 +47,7 @@ Ask only one question per response in the following order.
 6. AWS profile (optional; omit if unnecessary and continue target addition)
 7. AWS execution account ID (`awsExecutionAccountId`, optional; when omitted, authenticate against `awsAccountId`)
 8. Naming suffix (optional; when specified, a confirmed non-empty lower-kebab-case string)
+9. Confirm optional `envAlias` for AWS naming and IaC inputs for each new target individually. Continue without it if omitted
 
 Explain that Environment IDs and aliases use lower-kebab-case, AWS account IDs are 12 digits, and IaC engine is `cloudformation` or `terraform`.
 
@@ -66,6 +67,7 @@ Before file changes, confirm the following.
 - `project.json` is valid under the current schema
 - Environment ID is lower-kebab-case
 - AWS account ID is 12 digits
+- Optional `envAlias` must be a confirmed non-empty lower-kebab-case string. Reject empty strings, `null`, `UNSET` and malformed values. Never copy another target's value
 - Optional AWS execution account ID is a string of 12 ASCII digits. Keep IaC engines consistent also across targets with the same environment/execution account. Do not automatically switch authentication or connect to AWS in this task
 - Optional suffix is a non-empty lower-kebab-case string. Do not copy it from another target
 - AWS region is non-empty
@@ -100,6 +102,7 @@ Add the confirmed target to `targets` in `project.json`, sorted by environment, 
 ```json
 {
   "environment": "<confirmed-environment-id>",
+  "envAlias": "<confirmed-optional-env-alias>",
   "alias": "<confirmed-optional-alias>",
   "awsAccountId": "<confirmed-12-digit-account-id>",
   "awsExecutionAccountId": "<confirmed-optional-12-digit-execution-account-id>",
@@ -111,6 +114,7 @@ Add the confirmed target to `targets` in `project.json`, sorted by environment, 
 ```
 
 For targets without aliases, omit the `alias` key itself.
+Omit the `envAlias` key when unspecified. Keep `environment` for selection and paths. Changes to an existing target's `envAlias` require an explicit [migration](../../rules/project-configuration.md#topology).
 For targets without suffixes, omit the `suffix` key itself. Use this value only where naming patterns contain `{{suffix}}`.
 For targets without AWS execution account IDs, omit the `awsExecutionAccountId` key itself. Retain `awsAccountId` for selectors and paths.
 For targets without AWS profiles, omit the `awsProfile` key itself. Do not record credentials.
