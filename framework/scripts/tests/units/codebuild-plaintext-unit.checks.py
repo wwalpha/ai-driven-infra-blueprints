@@ -54,7 +54,9 @@ def plaintext_without_lint():
     # Lint execution is covered by issues-lint UT/IT, independently of PLAINTEXT policy.
     with patch(
         "issues.cfn_lint.run_lint",
-        side_effect=lambda _comparison, *, result: dict(result, status="not_run"),
+        side_effect=lambda _comparison, *, result, environment_inputs: dict(
+            result, status="not_run"
+        ),
     ):
         yield
 

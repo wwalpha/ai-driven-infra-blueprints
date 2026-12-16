@@ -4,6 +4,7 @@ import re
 import time
 import uuid
 from contextlib import contextmanager, redirect_stdout
+from dataclasses import replace
 from functools import partial
 
 from contracts.model import RESOURCE_LOGICAL_ID_KEY, RESOURCE_TYPE_KEY
@@ -15,8 +16,13 @@ from model.sources import load_model
 from model.validations.naming import NamingRuleIndex
 from services.reference_engine import REFERENCES
 from task_contract_core import task_read_scope
+from utils.cloudformation.format import decode_file
 from utils.input_cache import input_scope, input_text
 from validation import runner as validator_module
+from validation.cloudformation import (
+    check_environment_template,
+    check_environment_values,
+)
 from validation.diagnostics import Diagnostic
 from validation.findings import Findings, check_metadata, finish_result
 
@@ -236,6 +242,25 @@ def codebuild_plaintext_diagnostics(message, comparison):
     return result
 
 
+def check_stack_environments(comparison, inputs, findings):
+    """Use explicit Scan pairs, including Stacks with no compared properties."""
+    required = {}
+    for (template, parameters), entries in inputs.items():
+        if template not in required:
+            document = comparison.documents.get(template)
+            if document is None and template.is_file():
+                document, errors = decode_file(template)
+                if errors:
+                    document = None
+            # Lint owns unavailable/invalid template coverage.
+            required[template] = isinstance(
+                document, dict
+            ) and check_environment_template(document, template, findings)
+        check_environment_values(
+            entries, parameters, comparison.target, required[template], findings
+        )
+
+
 def validation_issues(findings, comparison, services):
     ordinary, judgments = {}, {}
     scope = selected_scope(comparison.environment, comparison.directory, services)
@@ -257,6 +282,19 @@ def validation_issues(findings, comparison, services):
     ]
     for diagnostic in diagnostics:
         with scan_stage(findings, "diagnostics.issue-candidates", scope):
+            if (
+                diagnostic.check_id == "iac.environment"
+                and diagnostic.cause_kind == "input_invalid"
+                and "cloudformation-stacks" in services
+            ):
+                diagnostic = replace(
+                    diagnostic,
+                    service=(
+                        comparison.environment,
+                        comparison.directory,
+                        "cloudformation-stacks",
+                    ),
+                )
             identity = diagnostic.identity
             if diagnostic.code == "codebuild.plaintext-reference":
                 identity = (
@@ -580,8 +618,9 @@ def scan(root, environment, directory, services, *, fresh=False, jobs=4, progres
             )
         },
     )
+    environment_inputs = {}
     try:
-        lint = run_lint(comparison, result=lint)
+        lint = run_lint(comparison, result=lint, environment_inputs=environment_inputs)
     except Exception as error:
         validator.findings.processing_failure("cfn-lint", scope, error)
         covered = {item.get("job_id") for item in lint["coverage"]}
@@ -590,6 +629,26 @@ def scan(root, environment, directory, services, *, fresh=False, jobs=4, progres
             for job in lint["jobs"]
             if job["id"] not in covered
         )
+    if environment_inputs:
+        environment_findings = Findings(root)
+        environment_findings.evaluate(
+            "iac.environment",
+            scope,
+            partial(
+                check_stack_environments,
+                comparison,
+                environment_inputs,
+                environment_findings,
+            ),
+            isolate=True,
+        )
+        structured, unknown = validation_issues(
+            environment_findings, comparison, services
+        )
+        ordinary.extend(structured)
+        judgments.extend(unknown)
+        stages.include_diagnostics(environment_findings)
+        stages.checks += environment_findings.checks
     lint_seconds = time.perf_counter() - begin
     if progress:
         progress.stage("aggregation")

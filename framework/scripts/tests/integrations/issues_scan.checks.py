@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Six real Issues boundaries; branch matrices live in the existing unit suites."""
+"""Real Issues boundaries; branch matrices live in the existing unit suites."""
 
 import json
 import subprocess
@@ -41,6 +41,44 @@ from utils.function_wrapper import BoundCallback
 
 if not __debug__:
     raise SystemExit("Focused checks require assertions; run without -O")
+
+
+def check_environment_only_in_output_condition(tmp_path):
+    root = tmp_path / "project"
+    _, template = fixture(root, services=["s3"])
+    project = root / "project.json"
+    settings = json.loads(project.read_text())
+    settings["targets"][0]["envAlias"] = "dv"
+    write(project, json.dumps(settings) + "\n")
+    template["Resources"]["Bucket"]["Properties"]["BucketName"] = {
+        "Fn::Sub": "bucket-app-dev-${Name}"
+    }
+    template["Conditions"]["UseAlias"] = {"Fn::Equals": [{"Ref": "Environment"}, "dv"]}
+    template["Outputs"] = {
+        "ForAlias": {"Condition": "UseAlias", "Value": {"Ref": "Bucket"}}
+    }
+    mutate_template(root, template)
+    services = ["cloudformation-stacks", "s3"]
+    artifact = scan(root, "dev", "123456789012", services, jobs=1)
+    assert any(
+        item["property"] == "S3.Bucket.BucketName" and item["category"] == "matched"
+        for item in artifact["iac"]
+    )
+    assert artifact["validation_status"] == "FAIL"
+    (issue,) = artifact["ordinary"]
+    assert issue["diagnostic"]["check_id"] == "iac.environment"
+    assert issue["service"] == "cloudformation-stacks"
+    with task(root, services):
+        paths, _, _ = save_scan(root, artifact, review_for(artifact))
+    assert "stack-1.json" in paths[0].read_text(encoding="utf-8")
+    assert "Environment parameter" not in paths[1].read_text(encoding="utf-8")
+
+    parameters = root / "infra/cloudformation/parameters/dev/123456789012/stack-1.json"
+    entries = json.loads(parameters.read_text())
+    entries[1]["ParameterValue"] = "dv"
+    write(parameters, json.dumps(entries))
+    corrected = scan(root, "dev", "123456789012", services, jobs=1)
+    assert corrected["validation_status"] == "CHECKED"
 
 
 def check_scan_publish_mismatch(tmp_path):
@@ -291,7 +329,7 @@ def check_cross_service_reference(tmp_path):
     template["Outputs"] = {
         "KeyArn": {
             "Value": {"Fn::GetAtt": ["Key", "Arn"]},
-            "Export": {"Name": {"Fn::Sub": "${Name}-KeyArn"}},
+            "Export": {"Name": {"Fn::Sub": "app-${Environment}-${Name}-KeyArn"}},
         }
     }
     template["Resources"]["Log"]["Properties"]["KmsKeyId"] = {
@@ -335,7 +373,8 @@ def check_condition_provenance(tmp_path):
         parameters,
         json.dumps(
             [
-                {"ParameterKey": "Name", "ParameterValue": "app-dev-data1"},
+                {"ParameterKey": "Name", "ParameterValue": "data1"},
+                {"ParameterKey": "Environment", "ParameterValue": "dev"},
                 {"ParameterKey": "Enable", "ParameterValue": "false"},
             ]
         ),

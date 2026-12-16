@@ -1543,6 +1543,81 @@ def scan_without_lint_worker():
         yield
 
 
+@pytest.mark.parametrize(
+    "values,name",
+    [
+        ([], "data2"),
+        (["dev", "dev"], "data2"),
+        (["wrong-environment"], "data2"),
+        (["dev"], "app-dev-data2"),
+    ],
+)
+def check_stack_environment_per_parameter_file(
+    tmp_path, scan_without_lint_worker, values, name
+):
+    root = tmp_path / "project"
+    _exports_support_issues_scan_fixtures.fixture(root, services=["s3"], stacks=2)
+    path = root / "infra/cloudformation/parameters/dev/123456789012/stack-2.json"
+    entries = [{"ParameterKey": "Name", "ParameterValue": name}]
+    entries.extend(
+        {"ParameterKey": "Environment", "ParameterValue": value} for value in values
+    )
+    write(path, json.dumps(entries))
+    artifact = scan_runner.scan(
+        root, "dev", "123456789012", ["cloudformation-stacks"], jobs=1
+    )
+    errors = [
+        item["diagnostic"]
+        for item in artifact["ordinary"]
+        if item.get("diagnostic", {}).get("check_id") == "iac.environment"
+    ]
+    assert [item["source_path"] for item in errors] == [
+        path.relative_to(root).as_posix()
+    ]
+    assert errors[0]["cause_kind"] == "input_invalid"
+    assert "wrong-environment" not in json.dumps(artifact)
+    assert artifact["validation_status"] == "FAIL"
+
+
+def check_environment_uses_only_declared_inputs(tmp_path, scan_without_lint_worker):
+    root = tmp_path / "project"
+    _, template = _exports_support_issues_scan_fixtures.fixture(root, services=["s3"])
+    del template["Parameters"]["Environment"]
+    template["Resources"]["Bucket"]["Properties"]["BucketName"] = {"Ref": "Name"}
+    _exports_support_issues_scan_fixtures.mutate_template(root, template)
+    directory = root / "infra/cloudformation/parameters/dev/123456789012"
+    write(
+        directory / "stack-1.json",
+        json.dumps([{"ParameterKey": "Name", "ParameterValue": "data1"}]),
+    )
+    write(
+        directory / "other.json",
+        json.dumps([{"ParameterKey": "Environment", "ParameterValue": "wrong"}]),
+    )
+    artifact = scan_runner.scan(
+        root, "dev", "123456789012", ["cloudformation-stacks"], jobs=1
+    )
+    assert artifact["validation_status"] == "CHECKED"
+    assert len(artifact["cfn_lint"]["jobs"]) == 1
+
+
+def check_service_environment_needs_assignment(tmp_path, scan_without_lint_worker):
+    root = tmp_path / "project"
+    _exports_support_issues_scan_fixtures.fixture(root, services=["s3"])
+    path = root / "infra/cloudformation/parameters/dev/123456789012/stack-1.json"
+    entries = json.loads(path.read_text())
+    entries[1]["ParameterValue"] = "other"
+    write(path, json.dumps(entries))
+    artifact = scan_runner.scan(root, "dev", "123456789012", ["s3"], jobs=1)
+    issue = next(
+        item
+        for item in artifact["judgments"]
+        if item.get("diagnostic", {}).get("check_id") == "iac.environment"
+    )
+    assert issue["ownership"]["status"] == "unresolved" and issue["service"] is None
+    assert artifact["validation_status"] == "FAIL"
+
+
 def diagnostic_mechanical(validator, *args, validator_out, **kwargs):
     validator_out.append(validator)
     return validator.errors, validator.checks, "retained machine output"

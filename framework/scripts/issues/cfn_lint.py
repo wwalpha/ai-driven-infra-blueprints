@@ -18,7 +18,9 @@ import model as _model_api
 from .records import identifier, safe_text
 
 
-def _callback_plan_add(comparison, coverage, jobs, parameter_cache, /, unit, origin):
+def _callback_plan_add(
+    comparison, coverage, jobs, parameter_cache, environment_inputs, /, unit, origin
+):
     filename = unit.get("template")
     if (
         not isinstance(filename, str)
@@ -73,37 +75,40 @@ def _callback_plan_add(comparison, coverage, jobs, parameter_cache, /, unit, ori
             comparison.track(raw_parameters)
             parameters = raw_parameters.resolve()
             if parameters not in parameter_cache:
+                entries = None
                 try:
                     with parameters.open(encoding="utf-8") as stream:
                         inputs = json.load(stream)
-                    if (
-                        not isinstance(inputs, list)
-                        or not all(
-                            isinstance(item, dict)
-                            and isinstance(item.get("ParameterKey"), str)
-                            and isinstance(item.get("ParameterValue"), str)
-                            for item in inputs
-                        )
-                        or len({item["ParameterKey"] for item in inputs}) != len(inputs)
+                    if not isinstance(inputs, list) or not all(
+                        isinstance(item, dict)
+                        and isinstance(item.get("ParameterKey"), str)
+                        and isinstance(item.get("ParameterValue"), str)
+                        for item in inputs
                     ):
                         raise ValueError("invalid parameters structure")
-                    parameter_cache[parameters] = None
+                    # Preserve duplicate Environment entries for the independent rule.
+                    entries = inputs
+                    if len({item["ParameterKey"] for item in inputs}) != len(inputs):
+                        raise ValueError("duplicate parameter key")
                 except FileNotFoundError:
-                    parameter_cache[parameters] = (
+                    problem = (
                         "input_missing",
                         "Stack parameters file missing",
                     )
                 except (ValueError, UnicodeError):
-                    parameter_cache[parameters] = (
+                    problem = (
                         "unverified",
                         "invalid Stack parameters JSON",
                     )
                 except OSError:
-                    parameter_cache[parameters] = (
+                    problem = (
                         "unverified",
                         "Stack parameters file unreadable",
                     )
-            problem = parameter_cache[parameters]
+                parameter_cache[parameters] = problem, entries
+            problem, entries = parameter_cache[parameters]
+            if environment_inputs is not None and entries is not None:
+                environment_inputs[path, parameters] = entries
     if problem:
         coverage.append(dict(status=problem[0], reason=problem[1], **origin))
     key = identifier(
@@ -144,7 +149,7 @@ def _callback_plan_declared_stacks(_state_plan_32, comparison, /):
     return _state_plan_32.stacks
 
 
-def plan(comparison):
+def plan(comparison, *, environment_inputs=None):
     _state_plan_32 = _CallbackState()
     jobs, coverage = {}, []
     if comparison.target[IAC_ENGINE_KEY] != "cloudformation":
@@ -153,7 +158,9 @@ def plan(comparison):
     declared_stacks = _bind_framework_callback(
         _callback_plan_declared_stacks, _state_plan_32, comparison
     )
-    add = _bind_framework_callback(_callback_plan_add, comparison, coverage, jobs, {})
+    add = _bind_framework_callback(
+        _callback_plan_add, comparison, coverage, jobs, {}, environment_inputs
+    )
     for service in comparison.services:
         if service not in comparison.models:
             coverage.append(
@@ -315,8 +322,8 @@ def snowflake_enum_false_positive(match, template):
         return False
 
 
-def run_lint(comparison, *, result=None):
-    jobs, coverage = plan(comparison)
+def run_lint(comparison, *, result=None, environment_inputs=None):
+    jobs, coverage = plan(comparison, environment_inputs=environment_inputs)
     channels = {
         name: []
         for name in (

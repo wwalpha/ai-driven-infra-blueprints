@@ -152,7 +152,7 @@ def fixture(root, stacks=1, services=("s3", "cloudwatch-logs", "sqs"), parts=Fal
         kind, logical, field, prefix, extra = specs[service]
         resources[logical] = {
             "Type": "AWS::" + kind.replace(".", "::"),
-            "Properties": {field: {"Fn::Sub": prefix + "-${Name}"}},
+            "Properties": {field: {"Fn::Sub": prefix + "-app-${Environment}-${Name}"}},
         }
         for prop, value in extra:
             parts_path = prop.split(".")
@@ -176,6 +176,7 @@ def fixture(root, stacks=1, services=("s3", "cloudwatch-logs", "sqs"), parts=Fal
         "AWSTemplateFormatVersion": "2010-09-09",
         "Parameters": {
             "Name": {"Type": "String"},
+            "Environment": {"Type": "String"},
             "Enabled": {"Type": "String", "Default": "yes"},
         },
         "Conditions": {"Active": {"Fn::Equals": [{"Ref": "Enabled"}, "yes"]}},
@@ -201,7 +202,10 @@ def fixture(root, stacks=1, services=("s3", "cloudwatch-logs", "sqs"), parts=Fal
             root
             / f"infra/cloudformation/parameters/dev/123456789012/stack-{number}.json",
             json.dumps(
-                [{"ParameterKey": "Name", "ParameterValue": f"app-dev-data{number}"}]
+                [
+                    {"ParameterKey": "Name", "ParameterValue": f"data{number}"},
+                    {"ParameterKey": "Environment", "ParameterValue": "dev"},
+                ]
             )
             + "\n",
         )

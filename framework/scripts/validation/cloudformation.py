@@ -359,13 +359,51 @@ def _recursive_check_cloudformation_environment_parameters_uses_environment(
     )
 
 
+def check_environment_template(document, path, findings):
+    """Check the declaration and return whether any expression needs Environment."""
+    if not _recursive_check_cloudformation_environment_parameters_uses_environment(
+        document
+    ):
+        return False
+    definitions = document.get("Parameters", {})
+    findings.input_check(
+        isinstance(definitions, dict) and "Environment" in definitions,
+        path,
+        f"CloudFormation template uses Environment without Parameters.Environment: {findings.relative(path)}",
+    )
+    return True
+
+
+def check_environment_values(entries, path, target, requires_environment, findings):
+    """Validate the supplied parameter array without replacing actual stack inputs."""
+    expected = effective_environment(target)
+    environment_values = [
+        entry.get("ParameterValue")
+        for entry in entries
+        if entry.get("ParameterKey") == "Environment"
+    ]
+    if requires_environment or environment_values:
+        findings.input_check(
+            environment_values == [expected],
+            path,
+            f"CloudFormation Environment parameter must equal target environment ({expected}): {findings.relative(path)}",
+        )
+    component = re.compile(
+        rf"(?<![a-z0-9]){re.escape(expected)}(?![a-z0-9])", re.IGNORECASE
+    )
+    for entry in entries:
+        value = entry.get("ParameterValue")
+        if entry.get("ParameterKey") != "Environment" and isinstance(value, str):
+            findings.input_check(
+                component.search(value) is None,
+                path,
+                f"CloudFormation parameter value contains Environment component: {findings.relative(path)}: {entry.get('ParameterKey')}",
+            )
+
+
 def check_cloudformation_environment_parameters(
     root, iac_paths, accounts, stack_design_files, findings, *, stack_definitions=None
 ) -> None:
-    uses_environment = (
-        _recursive_check_cloudformation_environment_parameters_uses_environment
-    )
-
     templates = root / "infra" / "cloudformation" / "templates"
     parameters = root / "infra" / "cloudformation" / "parameters"
     stack_parameters: dict[Path, Path] = {}
@@ -415,15 +453,8 @@ def check_cloudformation_environment_parameters(
                 f"invalid CloudFormation template for Environment validation: {findings.relative(path)}: {detail}",
             )
             continue
-        if uses_environment(document):
+        if check_environment_template(document, path, findings):
             environment_templates.add(path)
-            definitions = document.get("Parameters", {})
-            declared = isinstance(definitions, dict) and "Environment" in definitions
-            findings.check_file(
-                declared,
-                path,
-                f"CloudFormation template uses Environment without Parameters.Environment: {findings.relative(path)}",
-            )
 
     for path in sorted(input_select(parameters, "*.json", recursive=True)):
         if iac_paths is not None and path not in iac_paths:
@@ -466,30 +497,14 @@ def check_cloudformation_environment_parameters(
                 f"CloudFormation parameter file must be a parameter array: {findings.relative(path)}",
             )
             continue
-        environment_values = [
-            entry.get("ParameterValue")
-            for entry in entries
-            if entry.get("ParameterKey") == "Environment"
-        ]
         target = accounts.get((environment, target_directory), {})
-        expected = effective_environment({"environment": environment, **target})
-        if requires_environment or environment_values:
-            findings.check_file(
-                environment_values == [expected],
-                path,
-                f"CloudFormation Environment parameter must equal target environment ({expected}): {findings.relative(path)}",
-            )
-        component = re.compile(
-            rf"(?<![a-z0-9]){re.escape(expected)}(?![a-z0-9])", re.IGNORECASE
+        check_environment_values(
+            entries,
+            path,
+            {"environment": environment, **target},
+            requires_environment,
+            findings,
         )
-        for entry in entries:
-            value = entry.get("ParameterValue")
-            if entry.get("ParameterKey") != "Environment" and isinstance(value, str):
-                findings.check_file(
-                    component.search(value) is None,
-                    path,
-                    f"CloudFormation parameter value contains Environment component: {findings.relative(path)}: {entry.get('ParameterKey')}",
-                )
 
 
 def check_stack_designs(

@@ -85,7 +85,7 @@ def main_checks():
         template["Outputs"] = {
             "BucketArn": {
                 "Value": {"Fn::GetAtt": ["Bucket", "Arn"]},
-                "Export": {"Name": {"Fn::Sub": "${Name}-BucketArn"}},
+                "Export": {"Name": {"Fn::Sub": "app-${Environment}-${Name}-BucketArn"}},
             }
         }
         actual = deepcopy(policy)

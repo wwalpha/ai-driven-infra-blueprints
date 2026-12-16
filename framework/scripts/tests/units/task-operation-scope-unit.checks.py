@@ -340,9 +340,13 @@ def check_command_io_budget(project, operation):
             with patch.object(
                 issues._imports_issues_cfn_lint,
                 "run_lint",
-                side_effect=lambda comparison, result: result,
+                side_effect=lambda comparison, *, result, environment_inputs: result,
             ):
-                assert issues.scan(root, ENV, TARGET, ["s3", "sqs"], jobs=1)
+                artifact = issues.scan(root, ENV, TARGET, ["s3", "sqs"], jobs=1)
+                assert not any(
+                    item.get("phase") == "cfn-lint"
+                    for item in artifact["processing_errors"]
+                )
         # Live validation is intentionally counted separately by existing snapshot UTs.
         once(io, root)
     assert tasks._read_contracts.get() is None

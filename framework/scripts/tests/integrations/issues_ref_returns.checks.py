@@ -66,7 +66,9 @@ def main_checks():
             }
             template["Outputs"][logical] = {
                 "Value": {"Ref": logical},
-                "Export": {"Name": {"Fn::Sub": "${Name}-" + logical}},
+                "Export": {
+                    "Name": {"Fn::Sub": "app-${Environment}-${Name}-" + logical}
+                },
             }
         fixtures.mutate_template(root, template)
         with patch("socket.socket", side_effect=AssertionError("network forbidden")):
