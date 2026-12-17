@@ -384,7 +384,7 @@ def _edit_changes(snapshot, candidate, policy):
         if not isinstance(path, Path) or not path.is_absolute() or ".." in path.parts:
             raise ValueError("Model candidates require absolute canonical paths")
         _dependency_model_sources.safe(policy.root, path)
-        if path not in policy.paths or not (
+        if not (
             path == entry
             or path.parent == entry.with_suffix("")
             and path.suffix == ".properties"
@@ -395,8 +395,11 @@ def _edit_changes(snapshot, candidate, policy):
                 "Model candidate must contain ordinary UTF-8 properties or a deletion"
             )
         before = policy.snapshot.read(path)
-        if before != (None if text is None else text.encode("utf-8")):
-            output[path] = text
+        if before == (None if text is None else text.encode("utf-8")):
+            continue
+        if path not in policy.paths:
+            raise ValueError("unregistered Model candidate path: " + str(path))
+        output[path] = text
     return output
 
 

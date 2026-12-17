@@ -20,6 +20,7 @@ from deploy import run_context, steps, temporary
 from deploy.timing import Timing
 from support.pytest_cli import run
 from utils.cloudformation.inputs import Blocked
+from utils.file_operations import publish_staged, stage_file
 from utils.local_evidence import evidence_store, write_sealed
 
 if not __debug__:
@@ -84,6 +85,20 @@ def check_invalid_template_names_rejected(tmp_path):
         temporary.create(journal, ["../outside"])
 
 
+def check_windows_temporary_path_lengths(tmp_path):
+    parent = tmp_path / ("p" * (231 - len(str(tmp_path))))
+    assert len(str(parent)) == 232
+    parent.mkdir(mode=0o700)
+
+    directory = temporary.create(parent / "journal.json", ["App"])
+    assert len(str(directory)) < 248
+    template = directory / "App.json"
+    staged = stage_file(template, b"{}")
+    assert len(str(staged)) < 260
+    publish_staged(staged, template)
+    assert template.read_bytes() == b"{}"
+
+
 def check_unreferenced_current_directory_removed(tmp_path):
     root, journal, directory, template, backend = setup_case(tmp_path)
     prior = temporary.create(journal, ["App"])
@@ -127,13 +142,19 @@ def check_failure_lock_retains_inputs(tmp_path):
 
 def check_diagnostic_paths_are_task_local(tmp_path):
     root, journal, directory, template, backend = setup_case(tmp_path)
-    backend.states = {"App": {"delivery": {"path": str(root / "App.json")}}}
+    backend.states = {
+        "App": {"delivery": {"path": str(root / directory.name / "App.json")}}
+    }
     assert temporary.diagnostic_paths(journal, backend, ["App"]) == {str(template)}
 
 
 @pytest.mark.parametrize("missing", ["none", "file", "directory"])
-def check_saved_template_diagnostic_when_missing(tmp_path, missing):
+@pytest.mark.parametrize("legacy", [False, True], ids=["current", "legacy"])
+def check_saved_template_diagnostic_when_missing(tmp_path, missing, legacy):
     root, journal, directory, template, backend = setup_case(tmp_path)
+    if legacy:
+        directory = directory.rename(directory.with_name("inputs-legacy00"))
+        template = directory / template.name
     backend.workdir = None
     backend.states = {"App": {"delivery": {"path": str(template)}}}
     if missing != "none":

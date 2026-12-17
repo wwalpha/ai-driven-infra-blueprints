@@ -20,7 +20,7 @@ def stage_file(
         Path(staging_directory) if staging_directory is not None else path.parent
     )
     while True:
-        temporary = directory / ("tmp" + uuid.uuid4().hex)
+        temporary = directory / ("tmp" + uuid.uuid4().hex[:12])
         try:
             descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
             break

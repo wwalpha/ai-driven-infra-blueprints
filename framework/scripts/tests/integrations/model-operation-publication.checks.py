@@ -22,7 +22,7 @@ import validation.change as change_validation
 from model.adapters import task as task_adapter
 from model.adapters.task import edit_write_context, source_write_context
 from model.cli import main
-from model.format import owner, parse, patch, serialize
+from model.format import owner, parse, patch, serialize, split
 from model.operations import delete_resources, verify_model_operation
 from model.sources import load_model, raw_model
 from support.import_model_fixtures import (
@@ -331,6 +331,80 @@ def edit_batch(root, candidate, name, *relative):
             name,
         ]
     )
+
+
+@pytest.mark.parametrize("case", ["unchanged", "modify", "delete", "foreign"])
+def check_split_model_candidate_requires_registration_only_for_changes(
+    tmp_path, capsys, case
+):
+    with fixture() as root:
+        operation_fixture(root)
+        relative = Path("model/stg/cde/vpc.properties")
+        entry = root / relative
+        sources = split(entry, load_model(entry).authoritative, limit=20)
+        sync_files.save_files(sources)
+        snapshot = raw_model(entry)
+        key = "desired.row.001-002.comment"
+        changed = next(
+            path
+            for path, doc in snapshot.documents.items()
+            if "desired.row.001-002.value" in doc.values
+        )
+        other_part = next(path for path in sources if path not in {entry, changed})
+
+        target, state = start(root)
+        name = state["task_file"]
+        registered = [changed.relative_to(root).as_posix(), name]
+        if case == "delete":
+            registered.append(relative.as_posix())
+        paths = "".join(f"- `{path}`\n" for path in registered)
+        (target / name).write_text(
+            "## Task contract\n- Task type: `design`\n- Task status: `running`\n"
+            "## Required changes\n- [R1] Edit one split Model part\n"
+            "## Acceptance checks\n- [R1] `exists:project.json`\n"
+            "## Validation scope\n- `stg/cde/vpc`\n"
+            f"## Modified files\n{paths}## Allowed paths\n{paths}",
+            encoding="utf-8",
+        )
+        before = source_files(target)
+        proposal = dict(snapshot.files)
+        proposal[changed] = patch(snapshot.documents[changed], {key: "更新"})
+        if case == "modify":
+            proposal[other_part] += "# unregistered change\n"
+        if case == "delete":
+            del proposal[other_part]
+            part = other_part.relative_to(entry.parent).as_posix()
+            proposal[entry] = proposal[entry].replace(f"# part: {part}\n", "")
+        if case == "foreign":
+            foreign = target / "model/dev/cde/vpc.properties"
+            output = {
+                target / path.relative_to(root): text for path, text in proposal.items()
+            }
+            output[foreign] = foreign.read_bytes().decode("utf-8")
+            with (
+                edit_write_context(target, {("stg", TARGET, "vpc")}, name) as context,
+                pytest.raises(
+                    ValueError, match="unregistered Model candidate path"
+                ) as error,
+            ):
+                prepare_edit(target / relative, output, context)
+            assert str(error.value).endswith(str(foreign))
+            assert source_files(target) == before
+            return
+
+        candidate = tmp_path / "split-proposal"
+        sync_files.save_files(
+            {candidate / path.relative_to(root): text for path, text in proposal.items()}
+        )
+        if case == "unchanged":
+            assert edit_batch(target, candidate, name, relative) == 0
+            before[changed.relative_to(root)] = proposal[changed].encode("utf-8")
+        else:
+            assert edit_batch(target, candidate, name, relative) == 1
+            diagnostic = capsys.readouterr().err
+            assert "unregistered Model candidate path" in diagnostic
+            assert other_part.name in diagnostic
+        assert source_files(target) == before
 
 
 @pytest.mark.parametrize(

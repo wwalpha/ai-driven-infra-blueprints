@@ -11,15 +11,19 @@ from utils.cloudformation.inputs import Blocked
 from deploy import failures, operation_journal
 from deploy import progress as deploy_progress
 
+_INPUT_PREFIX = "i-"
+
 
 def create(journal, stacks):
     if any(Path(name + ".json").name != name + ".json" for name in stacks):
         raise Blocked("invalid temporary template filename")
-    return Path(tempfile.mkdtemp(prefix="inputs-", dir=journal.parent))
+    return Path(tempfile.mkdtemp(prefix=_INPUT_PREFIX, dir=journal.parent))
 
 
 def task_directory(journal, directory):
-    if directory.parent != journal.parent or not directory.name.startswith("inputs-"):
+    if directory.parent != journal.parent or not directory.name.startswith(
+        (_INPUT_PREFIX, "inputs-")
+    ):
         raise Blocked("temporary directory outside Task scope")
     operation_journal.private_path(journal.parent.parent, directory=True)
     operation_journal.private_path(journal.parent, directory=True)
@@ -109,12 +113,7 @@ def diagnostic_paths(journal, backend, stacks):
             candidates.append(Path(delivery["path"]))
     for path in candidates:
         try:
-            if (
-                path.is_absolute()
-                and path.parent.parent == journal.parent
-                and path.parent.name.startswith("inputs-")
-                and path.name in {name + ".json" for name in stacks}
-            ):
+            if path.is_absolute() and path.name in {name + ".json" for name in stacks}:
                 task_directory(journal, path.parent)
                 operation_journal.safe_path(path)
                 result.add(str(path))
