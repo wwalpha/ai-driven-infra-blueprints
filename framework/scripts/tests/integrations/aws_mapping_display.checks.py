@@ -138,6 +138,7 @@ def check(root):
     )
 
 
+@it_case
 def check_domain_home_efs(seed, root):
     shutil.copytree(seed, root)
     definitions = Path(__file__).resolve().parents[4]
