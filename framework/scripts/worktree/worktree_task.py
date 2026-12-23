@@ -422,20 +422,20 @@ def cleanup_state(root, path, state, *, discard=False):
 
 
 def cleanup(where, task_id):
-    root, common, path, state = load(where, task_id)
-    publication = module("worktree/worktree_pr.py", "worktree.worktree_pr")
-    with publication.publication_lock(path), lifecycle_lock(root):
-        root, _, path, state = load(root, task_id)
-        return cleanup_state(root, path, state, discard=True)
+    return _cleanup(where, task_id, discard=True, publication_held=False)
 
 
 def automatic_cleanup(where, task_id, *, publication_held=False):
-    root, _, path, state = load(where, task_id)
+    return _cleanup(where, task_id, discard=False, publication_held=publication_held)
+
+
+def _cleanup(where, task_id, *, discard, publication_held):
+    root, _, path, _ = load(where, task_id)
     publication = module("worktree/worktree_pr.py", "worktree.worktree_pr")
     lock = nullcontext() if publication_held else publication.publication_lock(path)
     with lock, lifecycle_lock(root):
         root, _, path, state = load(root, task_id)
-        return cleanup_state(root, path, state)
+        return cleanup_state(root, path, state, discard=discard)
 
 
 def delete_branch(where, branch):
@@ -1622,12 +1622,7 @@ def main():
         parser.error("--task-id is required for this operation")
     if args.draft and not (args.command == "finalize" and args.create_pr):
         parser.error("--draft requires finalize --create-pr")
-    if (
-        args.branch
-        and args.command != "branch-delete"
-        or args.command == "branch-delete"
-        and not args.branch
-    ):
+    if bool(args.branch) != (args.command == "branch-delete"):
         parser.error("--branch is required only for branch-delete")
     if args.pr and args.command != "pr-close":
         parser.error("--pr requires pr-close")
@@ -1639,8 +1634,6 @@ def main():
         parser.error("--expected-base requires a base synchronization command")
     where = args.repository_root
     try:
-        if not creating and args.command != "branch-delete" and not args.pr:
-            where = load(where, args.task_id)[0]
         if args.command == "branch-delete":
             state = delete_branch(where, args.branch)
         elif args.command.startswith("pr-"):
@@ -1668,8 +1661,10 @@ def main():
             state = create(where, args.task_name)
         elif args.command == "finalize":
             state = finalize(where, args.task_id, create_pr=args.create_pr, draft=args.draft)
-        else:
-            state = globals()[args.command](where, args.task_id)
+        elif args.command == "setup":
+            state = setup(where, args.task_id)
+        elif args.command == "cleanup":
+            state = cleanup(where, args.task_id)
         print(json.dumps({"status": "ok", **state}, ensure_ascii=False))
         return 0
     except NeedsSync as notice:
