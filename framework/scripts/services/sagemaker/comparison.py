@@ -1,5 +1,6 @@
 """Static SageMaker comparison methods; container rules include their recursive contents."""
 
+from comparison.contracts import ResourceContract
 from comparison.methods import properties
 
 RULES = {
@@ -317,6 +318,7 @@ RULES = {
         """,
     ),
     "SageMaker.UserProfile": properties(
+        resource=ResourceContract(arn_path_attribute="UserProfileName"),
         objects="""
             Tags[]
             UserSettings

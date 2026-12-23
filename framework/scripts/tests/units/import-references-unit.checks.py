@@ -888,6 +888,69 @@ def check_import_reference_observation_sync_remains_guarded(tmp_path):
         )
 
 
+def check_flow_log_design_links_use_sibling_type_even_when_later(tmp_path):
+    source = values("EC2.VPC", {"VpcId": model_ref("EC2_VPC_001", "VpcId")})
+    source.update(
+        values(
+            "EC2.FlowLog",
+            {"ResourceId": model_ref("EC2_VPC_001", "VpcId"), "ResourceType": "VPC"},
+            rid="009",
+            anchor="flow",
+        )
+    )
+    source.update(
+        {
+            "desired.service.identity.lastAllocated": json.dumps(
+                {"EC2.VPC": 1, "EC2.FlowLog": 1}
+            ),
+            "desired.service.vpc.serviceId": "vpc",
+            "desired.service.vpc.ownedCatalogResourceTypes": "EC2.VPC,EC2.FlowLog",
+            "display.service.title": "# VPC",
+            "display.resource.001.comment": "network",
+            "display.resource.009.comment": "flow",
+            "observed.row.001-001.value": "`vpc-12345678`",
+        }
+    )
+    write_model(tmp_path / "model/dev/cde/vpc.properties", source)
+    document = tmp_path / "docs/designs/dev/cde/vpc.md"
+    document.parent.mkdir(parents=True)
+    document.write_text(generate_markdown(document, source, ROOT))
+    findings = Findings(tmp_path)
+    _check_design_links(
+        identifier_outputs(ROOT),
+        [document],
+        design_index=DesignIndex(ROOT, check_display=False),
+        design_sources={document: source},
+        findings=findings,
+        root=tmp_path,
+        scope=None,
+        definitions_root=ROOT,
+        check_display=False,
+    )
+    assert not findings.errors, findings.errors
+    assert not any("contract unproven" in w["message"] for w in findings.warnings)
+    resolver = Resolver(tmp_path, "dev", "cde", definitions_root=ROOT)
+    for selector in (None, "invalid", "duplicate"):
+        candidate = dict(source)
+        for field in ("property", "value", "comment"):
+            key = "desired.row.009-002." + field
+            if selector is None:
+                del candidate[key]
+            elif selector == "duplicate":
+                candidate[key.replace("002", "003")] = candidate[key]
+            elif field == "value":
+                candidate[key] = "`invalid`"
+        with warned(resolver, "contract unproven"):
+            resolver.verify_resource(
+                candidate, "009", observed_only=True, require_links=False
+            )
+    source["desired.row.009-001.value"] = (
+        "`" + json.dumps(model_ref("EC2_FlowLog_001", "FlowLogId")) + "`"
+    )
+    with warned(resolver, "type differs"):
+        resolver.verify_resource(source, "009", observed_only=True, require_links=False)
+
+
 @pytest.mark.parametrize("wrong", [False, True])
 @pytest.mark.parametrize("observed", [False, True])
 def check_design_link_validation_uses_physical_identity(tmp_path, wrong, observed):

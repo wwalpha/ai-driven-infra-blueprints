@@ -27,6 +27,11 @@ REFERENCES = ReferenceTables(
             "EC2.SecurityGroup",
             "GroupId",
         ),
+        "SageMaker.UserProfile.DomainId": ("SageMaker.Domain", "DomainId"),
+        "SageMaker.Space.OwnershipSettings.OwnerUserProfileName": (
+            "SageMaker.UserProfile",
+            "UserProfileName",
+        ),
         "SageMaker.Space.DomainId": ("SageMaker.Domain", "DomainId"),
     },
     import_properties={

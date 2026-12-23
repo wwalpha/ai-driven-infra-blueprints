@@ -667,10 +667,17 @@ class Resolver:
                 )
                 verify_config(desired, actual, context.get(selector))
                 continue
+            row_context = context
+            if REFERENCES.is_context_selector(prop):
+                selected = _imports_model_projection.reference_context_for(
+                    values, row_id, row, raw, "", self.root
+                )
+                if selected:
+                    row_context = {**context, **selected}
             has_reference = _imports_model_importing_sources.has_reference
             if literal(raw).startswith(("[", "{")) and (
                 has_reference(row.get("document", raw))
-                or (REFERENCES.import_targets(prop, context) or {})
+                or (REFERENCES.import_targets(prop, row_context) or {})
                 or REFERENCES.is_context_selector(prop)
             ):
                 desired = json.loads(row.get("document", literal(raw)))
@@ -685,7 +692,7 @@ class Resolver:
                     prop,
                     desired,
                     actual,
-                    context,
+                    row_context,
                     require_links=require_links,
                     location=location,
                 )
@@ -702,7 +709,7 @@ class Resolver:
                     "IMPORT reference/observation element count differs: " + prop
                 )
             if not (
-                REFERENCES.import_targets(prop, context) or {}
+                REFERENCES.import_targets(prop, row_context) or {}
             ) and not has_reference(raw):
                 continue
             for value, actual in zip(links, physical, strict=True):
@@ -710,7 +717,7 @@ class Resolver:
                     prop,
                     value,
                     _UNOBSERVED if actual is _UNOBSERVED else literal(actual),
-                    context,
+                    row_context,
                     require_links=require_links,
                     location=location,
                 )

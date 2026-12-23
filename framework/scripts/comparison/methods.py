@@ -37,6 +37,7 @@ class Rule:
     direct_attribute: str | None = None
     singleton: bool = False
     keyless_unordered: bool = False
+    json_document: bool = False
 
 
 SCALAR = Rule("SCALAR", "SCALAR")

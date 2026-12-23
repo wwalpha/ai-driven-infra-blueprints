@@ -400,6 +400,81 @@ def producer(root, kind, properties):
     return inputs, symbol
 
 
+def test_profile_domain_requires_exact_domain_and_attribute(models):
+    inputs, _ = producer(models, "SageMaker.Domain", {"DomainName": "studio"})
+    actual = inputs.evaluate_for_comparison(
+        "producer", {"Fn::GetAtt": ["Resource001", "DomainId"]}
+    )
+    receiver = "SageMaker.UserProfile"
+    desired = inputs.desired_reference(
+        "receiver", reference("SageMaker_Domain_001", "DomainId"), receiver, "DomainId"
+    )
+    assert inputs.reference_same(desired, actual, receiver, "DomainId") is True
+    inputs.resources["producer"]["002"] = dict(inputs.resources["producer"]["001"])
+    other = ResourceReference(
+        {"$resource": ["producer", "002"], "$attribute": "DomainId"}
+    )
+    assert inputs.reference_same(desired, other, receiver, "DomainId") is False
+    with pytest.raises(Blocked):
+        inputs.desired_reference(
+            "receiver",
+            reference("SageMaker_Domain_001", "DomainArn"),
+            receiver,
+            "DomainId",
+        )
+
+
+def profile_segment(inputs, arn, index, delimiter):
+    return inputs.evaluate_for_comparison(
+        "producer", {"Fn::Select": [index, {"Fn::Split": [delimiter, arn]}]}
+    )
+
+
+def test_profile_owner_requires_proven_arn_segment_and_producer(models, monkeypatch):
+    inputs, _ = producer(models, "SageMaker.UserProfile", {"UserProfileName": "owner"})
+    kind, path = "SageMaker.Space", "OwnershipSettings.OwnerUserProfileName"
+    owner = inputs.desired_reference(
+        "receiver",
+        reference("SageMaker_UserProfile_001", "UserProfileName"),
+        kind,
+        path,
+    )
+    arn = {"Fn::GetAtt": ["Resource001", "UserProfileArn"]}
+
+    actual = profile_segment(inputs, arn, 2, "/")
+    assert inputs.reference_same(owner, actual, kind, path) is True
+    inputs.resources["producer"]["002"] = dict(inputs.resources["producer"]["001"])
+    other = ResourceReference(
+        {"$resource": ["producer", "002"], "$attribute": "UserProfileName"}
+    )
+    assert inputs.reference_same(other, actual, kind, path) is False
+    for index, delimiter in [(1, "/"), (3, "/"), (2, ":")]:
+        assert (
+            inputs.reference_same(
+                owner, profile_segment(inputs, arn, index, delimiter), kind, path
+            )
+            is not True
+        )
+    fields, template, patterns = REFERENCES.arn_shape("SageMaker.UserProfile")
+    for unsafe in ({}, dict(patterns, domain=".+")):
+        monkeypatch.setattr(
+            type(REFERENCES),
+            "arn_shape",
+            lambda self, kind, unsafe=unsafe: (fields, template, unsafe),
+        )
+        assert (
+            inputs.reference_same(
+                owner, profile_segment(inputs, arn, 2, "/"), kind, path
+            )
+            is not True
+        )
+    monkeypatch.setattr(type(REFERENCES), "arn_shape", lambda self, kind: None)
+    assert (
+        inputs.reference_same(owner, profile_segment(inputs, arn, 2, "/"), kind, path)
+        is not True
+    )
+
+
 def test_quicksight_vpc_connection_role_requires_role_arn(models):
     inputs, desired = producer(models, "IAM.Role", {"RoleName": "fixture"})
     actual = inputs.evaluate_for_comparison(

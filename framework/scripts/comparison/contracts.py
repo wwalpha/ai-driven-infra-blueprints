@@ -70,6 +70,7 @@ class ResourceContract:
     name_tag: bool = False
     identity_same: object = None
     arn_attribute: str | None = None
+    arn_path_attribute: str | None = None
     ref_attribute: object = None
     ref_property: str | None = None
     imported_arn: object = None

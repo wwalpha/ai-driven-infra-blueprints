@@ -14,6 +14,7 @@ from contracts.model import (
     RESOURCE_TYPE_KEY,
 )
 from services.reference_engine import REFERENCES
+from services.registry import REGISTRY
 from utils.cloudformation.format import intrinsic_shape_error
 from utils.cloudformation.inputs import Blocked, resolve_value
 from utils.comparison_rows import MISSING, select
@@ -100,6 +101,42 @@ class Evaluation:
             if value.operation in {"Join", "Sub"} and not element:
                 return {"type": "string"}
         return {}
+
+    def selected_arn_attribute(self, items, index):
+        """Only opted-in ARN paths whose components cannot contain slashes qualify."""
+        if not isinstance(items, Expression) or items.operation != "Split":
+            return None
+        delimiter, source = items.operands
+        if delimiter != "/" or not isinstance(source, ResourceReference):
+            return None
+        service, identity = source["$resource"]
+        kind = self.resources[service][identity][RESOURCE_TYPE_KEY]
+        shape = REFERENCES.arn_shape(kind)
+        if not shape or source["$attribute"] != REFERENCES.formal_attribute(kind, "Arn"):
+            return None
+        field = REGISTRY.comparison_contract(kind).arn_path_attribute
+        fields, template, patterns = shape
+        if not field or isinstance(fields, str) or field not in fields:
+            return None
+        placeholders = set(re.findall(r"\{([^{}]+)\}", template))
+        if placeholders != {"partition", "region", "account", *patterns} or set(
+            fields.values()
+        ) != set(patterns):
+            return None
+        parts = template.split("/")
+        if index >= len(parts) or parts[index] != "{" + fields[field] + "}":
+            return None
+        # A literal prefix and positive alphanumeric character classes only.
+        # Reject unfamiliar patterns rather than guessing their delimiter behavior.
+        if any(
+            not re.fullmatch(
+                r"(?:[a-z0-9-]|\[(?:a-z|A-Z|0-9)+-?\](?:\+|\{[0-9,]+\})?)+",
+                pattern,
+            )
+            for pattern in patterns.values()
+        ):
+            return None
+        return ResourceReference({"$resource": source["$resource"], "$attribute": field})
 
     def string_operand(self, value):
         if isinstance(value, str):
@@ -283,6 +320,9 @@ class Evaluation:
                 if self.local_comparison and isinstance(
                     items, (ResourceReference, Expression)
                 ):
+                    selected = self.selected_arn_attribute(items, index)
+                    if selected is not None:
+                        return selected
                     node = self.symbolic_schema(items)
                     if "type" not in node:
                         raise Blocked(

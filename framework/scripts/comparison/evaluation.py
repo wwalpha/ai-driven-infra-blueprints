@@ -8,6 +8,7 @@ from iac_evaluation import Evaluation
 from json_intrinsics import intrinsic, project_document
 from utils.cloudformation.inputs import Blocked
 from utils.iac_values import Expression, ResourceReference, unknown_value
+from utils.json_format import strict_json, validate_aws_document
 
 from .deferral import ImportReferenceDeferred
 from .methods import compare_values
@@ -479,7 +480,17 @@ def _visit_actual(
                 if item != {"$noValue": True}:
                     projected.append(item)
             return projected
-        return evaluate(value)
+        result = evaluate(value)
+        rule = rules.get(path)
+        if rule and rule.json_document and isinstance(result, str):
+            try:
+                result = strict_json(result)
+                validate_aws_document(result)
+            except ValueError as error:
+                raise Blocked("invalid or unresolved JSON document") from error
+            if not isinstance(result, dict):
+                raise Blocked("policy document must be a JSON object")
+        return result
     except (Blocked, KeyError, ValueError, TypeError, IndexError) as error:
         failures.append((path, pointer, error))
         if isinstance(error, ImportReferenceDeferred):

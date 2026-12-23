@@ -1,6 +1,7 @@
 """Static IAM comparison methods; container rules include their recursive contents."""
 
 import re
+from dataclasses import replace
 
 from comparison.methods import Rule, properties
 from utils.cloudformation.inputs import Blocked, condition_active
@@ -147,6 +148,7 @@ for _kind, _path in (
     ("IAM.Role", "Policies[].PolicyDocument"),
     ("IAM.User", "Policies[].PolicyDocument"),
 ):
+    RULES[_kind][_path] = replace(RULES[_kind][_path], json_document=True)
     RULES[_kind][_path + ".Statement"] = Rule(
         "UNORDERED", "UNORDERED", key="Sid", local=True
     )

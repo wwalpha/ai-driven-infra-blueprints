@@ -377,6 +377,60 @@ def boolean_summary_case(tmp_path, case):
     return {"records": records, "summary": summary}
 
 
+@pytest.mark.parametrize(
+    "effect,expected", [("Allow", "matched"), ("Deny", "difference")]
+)
+def test_trust_policy_parameter_uses_policy_rules(tmp_path, effect, expected):
+    comparison, _, document = iam_policy_comparison(
+        tmp_path,
+        "Role",
+        {
+            "AssumeRolePolicyDocument": {
+                "Statement": [{"Effect": "Allow", "Action": ["a", "b"]}]
+            }
+        },
+        {"AssumeRolePolicyDocument": {"Ref": "Trust"}},
+    )
+    document["Parameters"] = {"Trust": {"Type": "String"}}
+    comparison.stack_inputs["stack0"][1]["Trust"] = json.dumps(
+        {"Statement": [{"Effect": effect, "Action": ["b", "a"]}]}
+    )
+    records = comparison.run()
+    assert [item["category"] for item in records] == [expected], records
+
+
+def test_iam_policy_json_only_decodes_declared_documents(tmp_path):
+    policy = {"Statement": [{"Effect": "Allow", "Action": ["a", "b"]}]}
+    for kind, path in (
+        ("IAM.Role", "AssumeRolePolicyDocument"),
+        ("IAM.ManagedPolicy", "PolicyDocument"),
+        ("IAM.Role", "Policies[].PolicyDocument"),
+        ("IAM.User", "Policies[].PolicyDocument"),
+        ("IAM.Role", "Description"),
+    ):
+        rules = REGISTRY.require_comparison(kind)
+        for raw in (
+            json.dumps(policy),
+            '{"Statement":[{"Effect":"Deny"}]}',
+            '{"Statement":',
+            '{"Statement":[],"Statement":[]}',
+            '{"Statement":{"Ref":"Unknown"}}',
+        ):
+            prepared = project_actual(
+                {"Ref": "Trust"},
+                evaluate=lambda value, raw=raw: raw,
+                property_name=kind + "." + path,
+                rule_path=path,
+                rules=rules,
+                model_path=tmp_path,
+            )
+            if path == "Description":
+                assert prepared.value == raw
+            else:
+                assert (prepared.value == policy) == (raw == json.dumps(policy))
+                assert bool(prepared.failures) == ("Effect" not in raw)
+
+
 def test_boolean_policy_summary_uses_named_membership():
     with (
         tempfile.TemporaryDirectory() as directory,
