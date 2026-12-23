@@ -43,6 +43,18 @@ classified as an independent documentation edit. When a loop is required, read [
 | Validation infrastructure or execution control | Related selection/runner tests plus scoped validator |
 | Unknown impact | Stop for missing dependency evidence; identify related feature tests before validation |
 
+### Managed Worktree checks
+
+Use the table above for development checks and the [completion table](../../.agents/skills/worktree/SKILL.md#complete-and-integrate) for the final command.
+When finalize owns candidate validation, do not run the same scoped validator, loop, completion or publication Quality check separately.
+For text-only changes the agent runs the lightweight checks above. Finalize still applies its built-in candidate checks.
+Read [Validation scope](#validation-scope) for scoped validation and the [conflict procedure](#conflict-resolution-and-reproducible-validation) for staged or conflict-resolved inputs.
+Read [Local loop](#local-loop) when running a loop. Reuse confirmed reads within the same Task.
+
+Only after base synchronization use [revalidation after sync](#revalidation-after-sync).
+
+### Selecting related checks
+
 Normal changes use proven callers, imports and fixtures to identify related local tests; sharing a module never by itself requires all IT. Explicit release validation may separately request all UT/IT. During development, run directly related tests first. After a failure and a material fix,
 rerun the failed test or affected service; for a fixture fix, run its consuming tests.
 Do not run Full after each correction, repeat unchanged results, or retry Full with known
@@ -547,3 +559,16 @@ LLM investigation and the exact Human approval described in
 The raw FAIL, reason and ID remain visible. Report raw Validation, required checks,
 Task Acceptance, approved out-of-task FAILs and any unapproved FAILs independently.
 No global failure allowance, arbitrary skip or automatic path-only exemption exists.
+
+## Revalidation after sync
+
+After local or PR synchronization compare the inherited changes and resulting Task edits with the last tested inputs.
+Start with changed paths. Inspect relevant diffs, history and consumers when paths alone are insufficient.
+Use the broadest matching row. This decision concerns related tests only. Always validate the final candidate through its designated workflow.
+
+| Change since the last successful checks | Action before integration |
+| --- | --- |
+| Only unrelated documentation or independent tests, with unchanged tested inputs and dependencies | Keep the existing passing results. |
+| Task code, overlapping edits or changed behavior | Review the combined change and rerun affected checks. |
+| Shared module, fixture, requirements, runner or configuration | Identify affected consumers and rerun their checks. |
+| Impact unresolved or results missing | Establish dependencies and run missing checks. Stop if impact remains unknown. |

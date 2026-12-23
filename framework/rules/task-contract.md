@@ -51,10 +51,12 @@ Select from the Human's request before loading a prompt. IaC-only work loads imp
 - For managed Worktree Tasks, use the generated Task ID and returned `tasks/<task-id>.md`. Register the Task contract as the first repository change with the requested type/target/Goal. Preserve other contracts and uncommitted changes; clean without a contract is idle.
 - Status: `running`/`suspend`/`completed`. `## Modified files` lists exact paths within Allowed paths for this contract, new files, generated outputs, parts and deletions. No globs, directories or other Task contracts.
 - Register with `task_contract.py --task-file tasks/<task-name>.md --source <external-contract-file>`. Select per process with `BLUEPRINT_TASK_FILE` or `--task-file`; selection is mandatory with multiple running Tasks. Before changing a necessary new path, update Modified files/Allowed paths and refresh with the same selector.
+- For managed Framework governance use the [contract example](#managed-framework-example). Include the current contract in both path lists.
 
 ## Common transitions
 
-- Finish requested work, successful final validation under [Validation policy](loop-engineering.md#validation-policy), all Requirement ID Acceptance checks and workflow completion conditions before `task_contract.py --task-file tasks/<task-name>.md --complete`. IMPORT retains its scope, Model and Acceptance checks; contract retention follows Task boundary.
+- For managed Tasks use the [completion table](../../.agents/skills/worktree/SKILL.md#complete-and-integrate). When finalize or complete-on-pass owns completion, skip the separate `--complete` command.
+- For independent completion finish requested work, successful final validation under [Validation policy](loop-engineering.md#validation-policy), all Requirement ID Acceptance checks and workflow completion conditions before `task_contract.py --task-file tasks/<task-name>.md --complete`. IMPORT retains its scope, Model and Acceptance checks; contract retention follows Task boundary.
 - For a standalone Task, on a stopping check error suspend only the explicitly selected Task. `## Suspension reason` must name the check, file, concrete error and necessary external log path; keep only the current reason. The loop suspends after all checks finish or children stop, including precheck failures. Staged status changes apply only to the snapshot.
 - For Worktree Skill-managed Tasks, preserve the current Task status, Worktree, branch, contract and changes on check failure; report errors and incomplete checks. Do not automatically suspend, resume or recover. Correct and revalidate only under the existing Task authority and Validation rules. If ownership is uncertain, do not change Task status.
 - For standalone Tasks outside the loop, suspend unresolved stopping errors with `task_contract.py --task-file tasks/<task-name>.md --suspend-reason '<concrete problem>'`. Preserve other contracts/changes; do not repair unrelated failures. Safely resolved operation errors may continue under [Self recovery](#self-recovery).
@@ -102,11 +104,8 @@ Git recovery and other Task integration remain separate.
 
 ## Framework final candidates
 
-For Framework-only governance/catalog-maintenance/migration with `framework` Validation scope,
-finish edits, required dependency-selected UTs, necessary IT and static checks under
-[Validation policy](loop-engineering.md#validation-policy), then invoke finalize while running.
-[Complete and integrate](../../.agents/skills/worktree/SKILL.md#complete-and-integrate) owns final candidate validation/completion and exact-HEAD ff-only integration (or PR publication without base synchronization); no Consumer service tuple
-is required. Other Task types keep their completion order.
+Use the [Framework row](../../.agents/skills/worktree/SKILL.md#complete-and-integrate) for managed Framework-only Tasks.
+No Consumer tuple is required. Finalize validates and completes the exact candidate before local FF integration or explicit PR publication.
 
 ## Explicit PR integration
 
@@ -516,3 +515,43 @@ Model, generated Views, Issues or diagnostic FAILs as PASS or warning. Necessary
 Change Validation, affected references, Git/scope/permission/publication and destructive
 change safeguards remain mandatory. A Task can have Acceptance PASS while raw
 Validation remains FAIL; reports must state both and list accepted and unapproved FAILs.
+
+## Managed Framework example
+
+For a single-file governance change, replace every placeholder below. Use the returned
+`task_file` in **both** path lists. Repeat each additional exact path in both lists.
+Add checks for all requirements. Keep the external source outside the repository.
+Use the child contract for other Task types.
+
+```md
+## Task contract
+
+- Task type: `governance`
+- Task status: `running`
+
+## Goal
+
+<requested outcome>
+
+## Validation scope
+
+- `framework`
+
+## Allowed paths
+
+- `tasks/<task-id>.md`
+- `<changed-file>`
+
+## Modified files
+
+- `tasks/<task-id>.md`
+- `<changed-file>`
+
+## Required changes
+
+- [R1] <requested change>
+
+## Acceptance checks
+
+- [R1] `changed:<changed-file>`
+```
