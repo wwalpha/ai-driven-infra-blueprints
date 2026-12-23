@@ -13,7 +13,11 @@ For ordinary correction read the first two sections of `framework/prompts/codex/
 2. For a Model-only lookup, use `incoming <entry> <fixed-number>` when requested, taking the number from `desired.resource.<number>.logicalId`. For shared IaC comparison, batch `template-users <template-path>` and the selected block. Check relevant returned parameter paths. Use only local Model numbers or typed logicalIds as `resource` selectors. Skip unrelated consumer searches during read-only comparisons.
 3. Report the evidence directly. Preserve all required checks for actual changes and formal validation.
 
-For a known CloudFormation Resources key, locate only its declaration with `rg -n '^  <ResourcesKey>:' <target-template-directory>` in standard two-space YAML. Omit context during discovery. Never OR the key with a common property or search all templates for the property. If the path is already known, skip directory discovery. Read the selected block once, ending before the next resource. For other formats use the corresponding scoped lookup. Reuse any confirmed lines. Expand only for missing dependencies or changed inputs.
+For read-only CloudFormation comparisons, stop based on the actual dependencies.
+
+- Locate a known key once with `rg -n '^  <ResourcesKey>:' <target-template-directory>` for standard two-space YAML. Skip discovery for known paths. Never OR the key with a common field. Batch `template-users` with the single resource block, ending before the next key. For example, use `awk '/^  <ResourcesKey>:/ {show=1; print NR,$0; next} show && /^([^[:space:]#]|  [^[:space:]#])/ {exit} show {print NR,$0}' <template>` after substituting the key. Use the equivalent scoped read for other formats.
+- For an unconditional literal, the block and its consumers establish the current shared value. Stop here. Describe any proposed environment split as unverified. Do not inspect unrelated parameters or conditions to design a hypothetical implementation.
+- For a reference or condition, batch only the referenced inputs across the returned parameter paths. Use defaults only for omitted inputs. Reuse confirmed evidence. If evidence is incomplete, resolve the missing dependency before deciding. Keep formal checks for actual implementation.
 
 [Service Model source authority](../../../framework/rules/model-templates.md) applies.
 Inspect environment-specific properties; use `model.sources.edit_base` for an invalid repair baseline and validate the corrected candidate through `model.sources.load_model`. For a missing source location only, use
