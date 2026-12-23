@@ -7,11 +7,11 @@ Select the workflow using [Workflow selection](../../../framework/rules/task-con
 
 **Before any Model or IaC search**, read Common update authority and the selected branch below together. For local Model + IaC without AWS, select ordinary Model-only correction first. Stop before a separate implement Task.
 
-For ordinary correction the first two sections of `framework/prompts/codex/05_update.md` are consecutive. Read both through the end of Ordinary Model correction in one pass. Then use this order for a scoped property. For a known target entry use `model/<environment>/<target-directory>/<service>.properties` directly. For an unknown entry list only that directory's service filenames.
+For ordinary correction read the first two sections of `framework/prompts/codex/05_update.md` together. Use confirmed target entries directly, e.g. `model/<environment>/<target-directory>/mwaa.properties` or `cloudwatch-logs.properties`.
 
-1. Query the selected entry directly with `python3 -B framework/scripts/model/cli.py find <service.properties> <short-name> --property --limit 1`. Use the returned total, identity, path, line and value. Page when needed.
-2. Request only missing evidence. Use `incoming <service.properties> <fixed-number>` for consumers and `template-users <template-path>` for shared IaC. Batch independent reads. A Model-only lookup needs no IaC scan.
-3. Stop when the requested evidence is complete. Never follow a successful lookup with a whole-file dump, repeated trace, help tour or repository search. A read-only consultation ends with the findings. Preserve every required check for actual changes and formal validation.
+1. Run `python3 -B framework/scripts/model/cli.py find <entry> <short-name> --property --limit 1` for a unique or first property. Check total and page as needed. This already returns the exact value, line, Model logicalId and CloudFormation identity. Do not repeat via `resource`, `trace` or raw reads. For cross-environment comparison batch the same query across targets and verify correspondence by type and stack-specific resource key. If ordering differs, locate the counterpart independently.
+2. Model-only: query requested consumers with `incoming <entry> <fixed-number>` using the numeric part of `desired.resource.<number>.logicalId`. Stop a read-only lookup here. For a shared IaC comparison instead, locate the exact Resources key in the target template directory and batch `template-users <template-path>` with the relevant IaC block. Check the returned parameter paths as needed. Never pass a CloudFormation key or stack name to `resource`. Only a local Model number or typed logicalId selects a resource.
+3. Report the evidence directly. Preserve all required checks for actual changes and formal validation.
 
 [Service Model source authority](../../../framework/rules/model-templates.md) applies.
 Inspect environment-specific properties; use `model.sources.edit_base` for an invalid repair baseline and validate the corrected candidate through `model.sources.load_model`. For a missing source location only, use
