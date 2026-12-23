@@ -17,9 +17,11 @@ from worktree import worktree_task as wt
 
 def prepare_integration(where: Path, task_id: str) -> wt.FinalCandidate:
     """Commit/rebase a private Model or Framework candidate before final validation."""
-    root, _, path, state = wt.load(where, task_id)
+    root, common, path, state = wt.load(where, task_id)
     with wt.lifecycle_lock(root):
-        root, _, path, state = wt.load(root, task_id)
+        root, common, path, state = wt.load(
+            root, task_id, resolved=None if state.get("integrationMode") == "pr" else (root, common)
+        )
         if (
             path.with_suffix(".setup-lock").exists()
             or state.get("python_setup", {}).get("status") != "ready"
@@ -28,9 +30,15 @@ def prepare_integration(where: Path, task_id: str) -> wt.FinalCandidate:
             raise wt.Blocked(
                 "final integration requires ready unmerged lifecycle state"
             )
-        target = wt.task_worktree(root, state)
+        local = None
+        if state.get("integrationMode") == "pr":
+            target = wt.task_worktree(root, state)
+            changed = partial(wt.integration_changed_paths, target, state["task_file"])
+        else:
+            local = wt.local_changes(root, common, state)
+            target = local.checkout.root
+            changed = local.total.copy
         text = tasks.read_task_snapshot(target, state["task_file"], live=True).text
-        changed = partial(wt.integration_changed_paths, target, state["task_file"])
         framework = tasks.final_framework_task(text, changed)
         declared = tasks.paths_in(text, "## Modified files")
         if (
@@ -81,14 +89,20 @@ def prepare_integration(where: Path, task_id: str) -> wt.FinalCandidate:
                         + ": "
                         + ", ".join(sorted(remaining & requested))
                     )
-        latest = wt._prepare_commit(root, path, state, target)
+        if local:
+            latest, head, candidate_paths = wt._prepare_commit(root, path, state, target, local=local)
+        else:
+            latest = wt._prepare_commit(root, path, state, target)
+            head = wt.output(target, "rev-parse", "HEAD")
+            candidate_paths = wt.paths(
+                target, "diff", "--no-renames", "--name-only", "-z", latest, head
+            )
         active_scope = _imports_validation_scope.active_scope
         scope = (
             set() if framework else active_scope(target, task_file=state["task_file"])
         )
         if not framework and not scope:
             raise wt.Blocked("Model final candidate requires explicit service scope")
-        head = wt.output(target, "rev-parse", "HEAD")
         return wt.FinalCandidate(
             target,
             target,
@@ -96,12 +110,9 @@ def prepare_integration(where: Path, task_id: str) -> wt.FinalCandidate:
             text,
             latest,
             head,
-            frozenset(
-                wt.paths(
-                    target, "diff", "--no-renames", "--name-only", "-z", latest, head
-                )
-            ),
+            frozenset(candidate_paths),
             frozenset(scope),
+            local_repository=(root, common) if local else None,
         )
 
 
@@ -123,9 +134,14 @@ def validate_final_candidate(candidate: wt.FinalCandidate) -> wt._ValidatedCandi
         base=None,
         affected=False,
     )
+    if candidate.local_repository:
+        stale = wt.worktree_state.working_changes(candidate.root, expected_head=candidate.candidate_head)
+    else:
+        stale = wt.changed_paths(candidate.root) or (
+            wt.output(candidate.root, "rev-parse", "HEAD") != candidate.candidate_head
+        )
     if (
-        wt.changed_paths(candidate.root)
-        or wt.output(candidate.root, "rev-parse", "HEAD") != candidate.candidate_head
+        stale
         or tasks.read_task_snapshot(candidate.root, candidate.task_file, live=True).text
         != candidate.task_text
     ):

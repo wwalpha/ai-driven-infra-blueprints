@@ -485,6 +485,19 @@ def check_ruff_cache_paths(ignored_cache):
         assert wt._without_ruff_cache(root, changed) == {".gitignore", "linked/.ruff_cache", "unknown.txt"}
         assert link.is_symlink() and marker.read_text(encoding="utf-8") == "outside"
 
+        # The batched status must preserve both sides of renames, staged,
+        # unstaged and untracked paths, including whitespace and non-ASCII names.
+        git(root, "mv", "file.txt", "追加 file.txt")
+        (root / "追加 file.txt").write_text("edited again", encoding="utf-8")
+        (root / "nested/untracked file").touch()
+        head = git(root, "rev-parse", "HEAD")
+        expected = wt.changed_paths(root)
+        with patch.object(worktree_state, "git", wraps=worktree_state.git) as calls:
+            assert worktree_state.working_changes(root, expected_head=head) == expected
+            assert calls.call_count == 1
+        with pytest.raises(wt.Blocked, match="HEAD changed"):
+            worktree_state.working_changes(root, expected_head="stale")
+
 
 @pytest.mark.parametrize("command", ["cleanup", "finalize"])
 def check_cleanup_preflight_diagnostics(tmp_path, capsys, command):
@@ -685,18 +698,18 @@ def check_base_selection(tmp_path, explicit, remote, branches, expected):
             "git",
             side_effect=[
                 SimpleNamespace(stdout=explicit),
-                SimpleNamespace(stdout=remote),
+                *([] if explicit else [SimpleNamespace(stdout=remote)]),
             ],
         ),
         patch.object(
-            wt, "branch_exists", side_effect=lambda root, name: name in branches
+            wt, "output", return_value="\n".join(f"refs/heads/{name} tip" for name in branches)
         ),
     ):
         if expected:
-            assert wt.base_branch(tmp_path) == expected
+            assert wt.base_branch(tmp_path, "task") == (expected, "tip", False)
         else:
             with pytest.raises(wt.Blocked):
-                wt.base_branch(tmp_path)
+                wt.base_branch(tmp_path, "task")
 
 
 @pytest.mark.parametrize(
@@ -1168,11 +1181,11 @@ def check_create_refusals_before_mutation(tmp_path, failure):
 
     with (
         patch.object(wt, "repository", return_value=(tmp_path, tmp_path / ".git", tmp_path)),
-        patch.object(wt, "base_branch", return_value="main"),
+        patch.object(wt, "base_branch", return_value=("main", "start", failure in {"branch", "all"})),
         patch.object(wt, "output", side_effect=lambda root, *args: "start" if args[0] == "rev-parse" else ""),
         patch.object(wt, "branch_exists", side_effect=lambda root, branch: failure == "all" or (failure == "branch" and branch.endswith("-000000"))),
         patch.object(wt, "git", side_effect=_bind_framework_callback(_creation_git, failure, target)) as git,
-        patch.object(wt, "setup", side_effect=lambda root, task_id: json.loads(wt.state_path(root, task_id).read_text())) as setup,
+        patch.object(wt, "setup", side_effect=lambda root, task_id, *, created: json.loads(created[1].read_text())) as setup,
         patch.object(wt.secrets, "randbelow", side_effect=[0] * 20 if failure == "all" else [0, 42]) as random,
     ):
         if failure in {"ignored", "git", "all"}:
@@ -2387,6 +2400,22 @@ def check_loop_suspension_real_worktree_ownership():
         lifecycle = (
             primary / ".worktrees/.blueprint/tasks" / (state["task_id"] + ".json")
         )
+        # Ownership, operation markers and branch attachment must be checked
+        # afresh even when the selected commit is unchanged.
+        common = primary / ".git"
+        with patch.object(worktree_state, "git", wraps=worktree_state.git) as calls:
+            checkout = worktree_state.local_checkout(primary, common, state)
+            assert checkout.head == state["start"] and checkout.root == root
+            assert calls.call_count == 2
+        marker = Path(git(root, "rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"))
+        marker.touch()
+        with pytest.raises(wt.Blocked, match="unfinished Git operation"):
+            worktree_state.local_checkout(primary, common, state)
+        marker.unlink()
+        git(root, "switch", "--detach", "--quiet")
+        with pytest.raises(wt.Blocked, match="branch changed"):
+            worktree_state.local_checkout(primary, common, state)
+        git(root, "switch", "--quiet", state["branch"])
         before = contract_path.read_bytes(), lifecycle.read_bytes()
         loop.suspend_selected(root, selected, "failure")
         assert (contract_path.read_bytes(), lifecycle.read_bytes()) == before

@@ -221,7 +221,7 @@ def check_runtime_registration(tmp_path, field, value, message):
         path.write_text(json.dumps(state))
     with (
         patch.object(py.wt, "repository", return_value=(target, None, tmp_path)),
-        patch.object(py.wt, "load", return_value=(tmp_path, None, path, state)),
+        patch.object(py.wt, "_load", return_value=(tmp_path, None, path, state)),
         patch.object(
             py, "run", side_effect=AssertionError("runtime must not launch Python")
         ),
@@ -262,7 +262,7 @@ def check_setup_failure_recovery(tmp_path, stage):
     mkdir = partial(_setup_failure_mkdir, Path.mkdir, stage)
     with (
         patch.object(wt, "load", return_value=(tmp_path, None, path, state)),
-        patch.object(wt, "task_worktree", return_value=target),
+        patch.object(py.wt, "local_checkout", return_value=SimpleNamespace(root=target)),
         patch.object(wt, "lifecycle_lock", return_value=nullcontext()),
         patch.object(py, "shared_directory", return_value=shared),
         patch.object(py, "probe"),
@@ -598,7 +598,7 @@ def check_runtime_dependency_sync(shared_environment):
     path.write_text(json.dumps(state))
     with (
         patch.object(py.wt, "repository", return_value=(target, None, primary)),
-        patch.object(py.wt, "load", return_value=(primary, None, path, state)),
+        patch.object(py.wt, "_load", return_value=(primary, None, path, state)),
         patch.object(py, "run", return_value='{"example":"2"}') as commands,
     ):
         assert py.runtime(target)[0] == py.python_path(directory)

@@ -324,30 +324,19 @@ def check_cli_finalize_checks_even_zero_delta(tmp_path, failure):
         "branch": "task",
         "base": "main",
     }
-    base = tmp_path / "base"
+    checkout = wt.worktree_state.LocalCheckout(tmp_path, "candidate-head", frozenset())
+    base = wt.worktree_state.LocalCheckout(tmp_path, "latest-base", frozenset())
     with (
         patch.object(
             wt, "load", return_value=(tmp_path, None, tmp_path / "state.json", state)
         ),
-        patch.object(wt, "task_worktree", return_value=tmp_path),
+        patch.object(wt, "local_changes", return_value=SimpleNamespace(checkout=checkout, total=set())),
         patch.object(wt, "lifecycle_lock", return_value=nullcontext()),
         patch.object(wt.tasks, "read_task_snapshot", return_value=snapshot),
         patch.object(wt, "integration_task"),
-        patch.object(wt, "_prepare_commit", return_value="latest-base"),
-        patch.object(wt, "base_worktree", return_value=base),
-        patch.object(wt, "paths", return_value=set()),
-        patch.object(wt, "changed_paths", return_value=set()),
-        patch.object(
-            wt,
-            "output",
-            side_effect=[
-                "candidate-head",
-                "candidate-head",
-                "latest-base",
-                "candidate-head",
-            ],
-        ),
-        patch.object(wt, "ancestor", return_value=True),
+        patch.object(wt, "_prepare_commit", return_value=("latest-base", "candidate-head", set())),
+        patch.object(wt.worktree_state, "local_checkout", side_effect=[checkout, base]),
+        patch.object(wt, "output", return_value="candidate-head\ncandidate-head"),
         patch.object(
             wt,
             "_run_model_guard",
@@ -364,7 +353,7 @@ def check_cli_finalize_checks_even_zero_delta(tmp_path, failure):
         else:
             wt._finalize(tmp_path, "cli-example")
             git.assert_called_once_with(
-                base, "merge", "--ff-only", "--no-autostash", "candidate-head"
+                tmp_path, "merge", "--ff-only", "--no-autostash", "candidate-head"
             )
         assert guard.call_args.kwargs["validation_base"] == "latest-base"
 

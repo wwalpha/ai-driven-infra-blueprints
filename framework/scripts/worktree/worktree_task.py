@@ -75,24 +75,29 @@ def branch_exists(root, branch):
     )
 
 
-def base_branch(root):
+def base_branch(root, task_branch):
     # Only repository-local configuration counts; init.defaultBranch is not a base.
     explicit = git(
         root, "config", "--local", "--get", "blueprint.baseBranch", check=False
     ).stdout.strip()
-    remote = git(
+    remote = "" if explicit else git(
         root, "symbolic-ref", "-q", "refs/remotes/origin/HEAD", check=False
     ).stdout.strip()
     preferred = explicit or (
         remote.removeprefix("refs/remotes/origin/") if remote else ""
     )
+    names = (preferred,) if preferred else ("main", "master")
+    refs = ["refs/heads/" + name for name in names]
+    if any(c in preferred for c in "*?["):
+        raise Blocked("configured base branch does not exist locally")
+    task_ref = "refs/heads/" + task_branch
+    lines = output(root, "for-each-ref", "--format=%(refname) %(objectname)", *refs, task_ref)
+    available = dict(line.split(" ", 1) for line in lines.splitlines())
+    for name, ref in zip(names, refs, strict=True):
+        if ref in available:
+            return name, available[ref], task_ref in available
     if preferred:
-        if not branch_exists(root, preferred):
-            raise Blocked(f"configured base branch does not exist locally: {preferred}")
-        return preferred
-    for name in ("main", "master"):
-        if branch_exists(root, name):
-            return name
+        raise Blocked(f"configured base branch does not exist locally: {preferred}")
     raise Blocked("no configured base, main or master branch exists")
 
 
@@ -120,11 +125,15 @@ def lifecycle_lock(primary):
         lock.rmdir()
 
 
-def _new_worktree(primary, task_name, base, start, creation):
-    for _ in range(20):
+def _new_worktree(primary, task_name, creation):
+    for attempt in range(20):
         task_id = f"{task_name}-{secrets.randbelow(1_000_000):06d}"
         state_file = state_path(primary, task_id)
         branch = f"codex/worktree/{task_id}"
+        if attempt == 0:
+            base, start, collision = base_branch(primary, branch)
+        else:
+            collision = branch_exists(primary, branch)
         target = primary / ".worktrees" / task_id
         task_file = f"tasks/{task_id}.md"
         if any(
@@ -134,7 +143,7 @@ def _new_worktree(primary, task_name, base, start, creation):
                 state_file.with_suffix(".setup-lock"), state_file.with_suffix(".pr-lock"),
                 target, primary / task_file,
             )
-        ) or branch_exists(primary, branch) or output(
+        ) or collision or output(
             primary, "ls-tree", "--name-only", start, "--", task_file
         ):
             continue
@@ -170,17 +179,15 @@ def _new_worktree(primary, task_name, base, start, creation):
 
 
 def create(where, task_name):
-    _, _, primary = repository(where)
+    _, common, primary = repository(where)
     state_path(primary, task_name)  # Apply the same lower-kebab-case rule as Task IDs.
     creation = {}
     try:
         with lifecycle_lock(primary):
-            base = base_branch(primary)
-            start = output(primary, "rev-parse", f"refs/heads/{base}")
-            state_file, state = _new_worktree(primary, task_name, base, start, creation)
+            state_file, state = _new_worktree(primary, task_name, creation)
             state_file.parent.mkdir(exist_ok=True)
             save(state_file, state)
-        return setup(primary, state["task_id"])
+        return setup(primary, state["task_id"], created=(common, state_file))
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, KeyboardInterrupt) as error:
         if isinstance(error, KeyboardInterrupt):
             error = Blocked("worktree creation interrupted")
@@ -188,8 +195,12 @@ def create(where, task_name):
         raise error
 
 
-def setup(where, task_id):
-    root, common, path, state = load(where, task_id)
+def setup(where, task_id, *, created=None):
+    if created is None:
+        root, common, path, _ = load(where, task_id)
+    else:
+        root = where
+        common, path = created
     # Per-task setup serialization does not hold the common Git lifecycle mutex.
     lock = path.with_suffix(".setup-lock")
     try:
@@ -198,8 +209,8 @@ def setup(where, task_id):
         raise Blocked("Python setup busy; retain work and retry") from None
     try:
         with lifecycle_lock(root):
-            root, common, path, state = load(root, task_id)
-            target = task_worktree(root, state)
+            root, common, path, state = load(root, task_id, resolved=(root, common))
+            target = worktree_state.local_checkout(root, common, state, setup=True).root
             if state.get("integrationMode") == "pr":
                 raise Blocked(
                     "PR Task retains its registered environment; setup refused"
@@ -210,7 +221,7 @@ def setup(where, task_id):
             state["python_setup"] = {"status": "setting-up"}
             save(path, state)
         try:
-            state["python_setup"] = python_env.setup(target, previous)
+            state["python_setup"] = python_env.setup(target, previous, primary=root)
         except (Exception, KeyboardInterrupt) as error:
             message = (
                 f"{type(error).__name__}: {str(error) or 'Python setup interrupted'}"
@@ -226,10 +237,13 @@ def setup(where, task_id):
         lock.rmdir()
 
 
-def integration_task(target, state, *, candidate_common=None):
+def integration_task(target, state, *, candidate_common=None, local=None):
     snapshot = tasks.read_task_snapshot(target, state["task_file"], live=True)
     text = snapshot.text
-    if candidate_common is None:
+    if local is not None:
+        if local.checkout.root != target:
+            raise Blocked("selected task does not match managed worktree")
+    elif candidate_common is None:
         task_start_commit(target, state["task_file"])
     else:
         _, common = worktree_state._repository_identity(target)
@@ -537,8 +551,10 @@ def _commit_preconditions(
     scope_paths,
     published_head=None,
     ordinary_model=False,
+    checkout=None,
 ):
-    idle_git(target)
+    if checkout is None:
+        idle_git(target)
     tasks.validate_contract(target, state["task_file"], text)
     if state["commit"] and not state["verified"]:
         raise Blocked(
@@ -563,7 +579,7 @@ def _commit_preconditions(
         )
     if any(p.startswith("tasks/") for p in changed):
         raise Blocked("contracts must remain ignored; nothing committed")
-    head = output(target, "rev-parse", "HEAD")
+    head = checkout.head if checkout else output(target, "rev-parse", "HEAD")
     if published_head is not None:
         if not ancestor(target, published_head, state["branch"]):
             raise Blocked("PR update must descend from the published HEAD")
@@ -592,6 +608,28 @@ def _commit_preconditions(
     return head
 
 
+@dataclass(frozen=True)
+class LocalChanges:
+    common: Path
+    checkout: worktree_state.LocalCheckout
+    working: set[str]
+    total: set[str]
+
+
+def local_changes(root, common, state):
+    """Resolve the task boundary once per checkout inspection, before any mutation."""
+    checkout = worktree_state.local_checkout(root, common, state)
+    working = _without_ruff_cache(checkout.root, checkout.changes)
+    start = state.get("validation_base", state["start"])
+    if start == checkout.head:
+        return LocalChanges(common, checkout, working, working)
+    start = worktree_state._task_history(checkout.root, state["task_file"], state, merge_base=True)
+    committed = paths(
+        checkout.root, "diff", "--no-renames", "--name-only", "-z", start, checkout.head
+    )
+    return LocalChanges(common, checkout, working, working | _without_ruff_cache(checkout.root, committed))
+
+
 def integration_changed_paths(target, task_file):
     return _without_ruff_cache(
         target,
@@ -618,13 +656,14 @@ def _prepare_commit(
     *,
     pr_update=False,
     prepare_only=False,
+    local=None,
 ):
     if state.get("baseSyncIntent") or state.get("latestBaseSync"):
         raise Blocked("previous base synchronization did not finish; retain worktree for review")
-    changed = _without_ruff_cache(target, changed_paths(target))
+    changed = local.working if local else _without_ruff_cache(target, changed_paths(target))
     task_id = state["task_id"]
     sync_base = state.get("prUpdate", {}).get("syncBase") if pr_update else None
-    model_changes = (
+    model_changes = local.total if local else (
         changed
         | paths(target, "diff", "--no-renames", "--name-only", "-z", sync_base, "HEAD")
         if sync_base
@@ -650,6 +689,7 @@ def _prepare_commit(
         scope_paths=model_changes,
         published_head=state["prUpdate"]["previousCandidate"] if pr_update else None,
         ordinary_model=ordinary_model,
+        checkout=local.checkout if local else None,
     )
     if ordinary_model:
         base = state.get("validation_base", state["start"])
@@ -659,14 +699,17 @@ def _prepare_commit(
             raise Blocked(
                 f"cannot reconstruct a linear Task candidate: HEAD {head}, base {base}"
             )
-    if not pr_update and state.get("integrationMode") != "pr":
+    if not local and not pr_update and state.get("integrationMode") != "pr":
         base_worktree(root, state)
     if (
         not pr_update
         and not prepare_only
         and state.get("integrationMode") != "pr"
     ):
-        latest = output(root, "rev-parse", f"refs/heads/{state['base']}")
+        latest = (
+            worktree_state.local_checkout(root, local.common, state, base=True).head
+            if local else output(root, "rev-parse", f"refs/heads/{state['base']}")
+        )
         if latest != state.get("validation_base", state["start"]):
             raise NeedsSync(latest)
     if not operation and (
@@ -736,22 +779,54 @@ def _prepare_commit(
             else f"task({task_id}): completed task"
         )
         git(target, "commit", "-m", message)
-        state["commit"] = output(target, "rev-parse", "HEAD")
+        if local:
+            # One commit record, then NUL-delimited paths. Do not strip path whitespace.
+            record = git(
+                target, "diff-tree", "-r", "-z", "--no-renames", "--name-only",
+                "--format=%H %P %T", "HEAD", check=False,
+            )
+            header, separator, names = record.stdout.partition("\0\n")
+            revisions = header.split() if separator and not record.returncode else []
+            if not revisions:
+                # Preserve the actual commit even if the hook produced an empty
+                # tree diff or inspection failed. Verification below must fail.
+                revisions = [output(target, "rev-parse", "HEAD")]
+            actual = set(filter(None, names.split("\0")))
+        else:
+            revisions = [output(target, "rev-parse", "HEAD")]
+        state["commit"] = revisions[0]
         state["tip"] = state["commit"]
         state["verified"] = False
         save(path, state)  # Preserve the task commit before touching the latest base.
-        if (
-            output(target, "rev-parse", "HEAD^") != head
-            or output(target, "rev-parse", "HEAD^{tree}") != tree
-            or paths(target, "diff", "--no-renames", "--name-only", "-z", head, "HEAD")
-            != changed
-        ):
+        if not local:
+            revisions.extend([
+                output(target, "rev-parse", "HEAD^"),
+                output(target, "rev-parse", "HEAD^{tree}"),
+            ])
+            actual = paths(target, "diff", "--no-renames", "--name-only", "-z", head, "HEAD")
+        if revisions[1:] != [head, tree] or actual != changed:
             raise Blocked("commit differs from the task changes; review required")
         state["verified"] = True
         save(path, state)
     elif ordinary_model and (state["tip"] != head or state["commit"] != head):
         state.update(tip=head, commit=head, verified=True)
         save(path, state)
+    if local:
+        current = worktree_state.local_checkout(root, local.common, state)
+        expected = state["commit"] if changed else head
+        if current.head != expected or _without_ruff_cache(target, current.changes):
+            raise Blocked("task worktree changed during commit; review required")
+        base = worktree_state.local_checkout(root, local.common, state, base=True)
+        if base.head != latest:
+            raise NeedsSync(base.head)
+        if base.head != head and not ancestor(target, base.head, state["branch"]):
+            raise Blocked("recorded base is not an ancestor of the candidate; review required")
+        # Reuse the verified commit diff only for this exact pair of revisions.
+        if base.head != head:
+            changed = paths(
+                target, "diff", "--no-renames", "--name-only", "-z", base.head, current.head
+            )
+        return base.head, current.head, changed
     if _without_ruff_cache(target, changed_paths(target)):
         raise Blocked("task worktree changed during commit; review required")
     if prepare_only:
@@ -787,7 +862,7 @@ class _PythonQualityFailure(Blocked):
     pass
 
 
-def _require_python_quality(target, candidate, changed):
+def _require_python_quality(target, candidate, changed) -> bool:
     """Check the committed tree in the registered environment before publication."""
     configs = {
         "pyproject.toml", "ruff.toml", ".ruff.toml", ".gitignore", ".ignore", ".gitattributes",
@@ -805,7 +880,7 @@ def _require_python_quality(target, candidate, changed):
         or (path.startswith("framework/scripts/") and path.endswith(".py"))
         for path in changed
     ):
-        return
+        return False
 
     interpreter, environment, identity = python_env.quality_environment(target)
     # Ruff can discover config or sources outside the index in a live worktree.
@@ -831,6 +906,7 @@ def _require_python_quality(target, candidate, changed):
             raise error
     if python_env.quality_environment(target) != (interpreter, environment, identity):
         raise Blocked("Python Quality environment changed during validation")
+    return True
 
 def finalize(
     where,
@@ -839,7 +915,7 @@ def finalize(
     create_pr=False,
     draft=False,
 ):
-    root, _, path, state = load(where, task_id)
+    root, common, path, state = load(where, task_id)
     if (
         create_pr
         and not state["merged"]
@@ -856,7 +932,8 @@ def finalize(
         )
     publication = module("worktree/worktree_pr.py", "worktree.worktree_pr")
     with publication.publication_lock(path):
-        state = load(root, task_id)[3]
+        loaded = load(root, task_id, resolved=None if create_pr else (root, common))
+        state = loaded[3]
         if state["merged"]:
             if create_pr:
                 raise Blocked(
@@ -871,23 +948,28 @@ def finalize(
             raise Blocked(
                 "Task selected PR publication; use finalize --create-pr"
             )
-        return _finalize(root, task_id)
+        return _finalize(root, task_id, loaded=loaded)
 
 
-def _finalize(where, task_id):
-    root, common, path, state = load(where, task_id)
+def _finalize(where, task_id, *, loaded=None):
+    root, common, path, state = loaded or load(where, task_id)
     if not state["merged"]:
-        target = task_worktree(root, state)
+        if state.get("integrationMode") == "pr":
+            target = task_worktree(root, state)
+            changes = partial(integration_changed_paths, target, state["task_file"])
+        else:
+            if state.get("python_setup", {}).get("status") != "ready":
+                raise Blocked("Python setup is incomplete; retry setup before integration")
+            local = local_changes(root, common, state)
+            target, changes = local.checkout.root, local.total
         text = tasks.read_task_snapshot(target, state["task_file"], live=True).text
         _block_invalid_model_contract(text, state["task_file"])
-        if tasks.final_model_task(
-            text,
-            partial(integration_changed_paths, target, state["task_file"]),
-        ) or tasks.final_framework_task(
-            text,
-            partial(integration_changed_paths, target, state["task_file"]),
-        ):
-            interpreter, environment = python_env.runtime(target)
+        if tasks.final_model_task(text, changes) or tasks.final_framework_task(text, changes):
+            interpreter, environment = (
+                python_env.runtime(target)
+                if state.get("integrationMode") == "pr"
+                else python_env.runtime(target, repository=(target, common, root))
+            )
             command = [
                 str(interpreter),
                 "-B",
@@ -934,7 +1016,7 @@ def _finalize(where, task_id):
             )
             if tasks.final_model_task(
                 corrected,
-                partial(integration_changed_paths, target, state["task_file"]),
+                changes,
             ):
                 current = (
                     workflows[0].partition(":")[2].strip().strip("`")
@@ -952,13 +1034,22 @@ def _finalize(where, task_id):
             raise Blocked("Python setup is incomplete; retry setup before integration")
         if state["merged"]:
             return cleanup_state(root, path, state)
-        target = task_worktree(root, state)
-        integration_task(target, state)
-        latest = _prepare_commit(root, path, state, target)
-        expected = output(target, "rev-parse", "HEAD")
-        model_paths = paths(
-            target, "diff", "--name-only", "--no-renames", "-z", latest, expected
-        )
+        pr = state.get("integrationMode") == "pr"
+        if pr:
+            target = task_worktree(root, state)
+            integration_task(target, state)
+            latest = _prepare_commit(root, path, state, target)
+            expected = output(target, "rev-parse", "HEAD")
+            model_paths = paths(
+                target, "diff", "--name-only", "--no-renames", "-z", latest, expected
+            )
+        else:
+            if load(root, task_id, resolved=(root, common))[3] != state:
+                raise Blocked("lifecycle changed before commit")
+            local = local_changes(root, common, state)
+            target = local.checkout.root
+            integration_task(target, state, local=local)
+            latest, expected, model_paths = _prepare_commit(root, path, state, target, local=local)
         contract = tasks.read_task_snapshot(target, state["task_file"], live=True).raw
         direct_cli = cli_deploy.is_cli(contract.decode("utf-8"))
         if (
@@ -973,30 +1064,24 @@ def _finalize(where, task_id):
                 sources=model_paths,
                 **({"validation_base": latest} if direct_cli else {}),
             )
-        pr = state.get("integrationMode") == "pr"
         if not pr:
             _require_python_quality(target, expected, model_paths)
-        if (
+            _check_local_merge(
+                root, common, state, target, expected, latest,
+                mismatch="validated candidate or Task changed before publication",
+            )
+        elif (
             output(target, "rev-parse", "HEAD") != expected
             or _without_ruff_cache(target, changed_paths(target))
-            or tasks.read_task_snapshot(target, state["task_file"], live=True).raw != contract
         ):
+            raise Blocked("validated candidate or Task changed before publication")
+        if tasks.read_task_snapshot(target, state["task_file"], live=True).raw != contract:
             raise Blocked("validated candidate or Task changed before publication")
         if pr:
             return module("worktree/worktree_pr.py", "worktree.worktree_pr").prepare(
                 root, path, state, latest, expected
             )
-        base = base_worktree(root, state)
-        current_base = output(base, "rev-parse", "HEAD")
-        if current_base != latest:
-            raise NeedsSync(current_base)
-        git(base, "merge", "--ff-only", "--no-autostash", expected)
-        if output(base, "rev-parse", "HEAD") != expected or not ancestor(
-            root, expected, state["base"]
-        ):
-            raise Blocked(
-                "merge result differs from expected task commit; retain worktrees for review"
-            )
+        _merge_local(root, state, expected)
         state["merged"] = expected
         save(path, state)
         return cleanup_state(root, path, state)
@@ -1013,6 +1098,7 @@ class FinalCandidate:
     changed_paths: frozenset[str]
     scope: frozenset[tuple[str, str, str]]
     deploy_source_root: Path | None = None
+    local_repository: tuple[Path, Path] | None = None
 
 
 @dataclass(frozen=True)
@@ -1029,6 +1115,30 @@ def validate_final_candidate(candidate: FinalCandidate) -> _ValidatedCandidate:
     return _worktree_runtime().validate_final_candidate(candidate)
 
 
+def _check_local_merge(
+    root, common, state, expected_root, head, base_head, *,
+    mismatch="validated candidate/base changed; no merge",
+):
+    target = worktree_state.local_checkout(root, common, state)
+    if (
+        target.root != expected_root
+        or target.head != head
+        or _without_ruff_cache(target.root, target.changes)
+    ):
+        raise Blocked(mismatch)
+    base = worktree_state.local_checkout(root, common, state, base=True)
+    if base.head != base_head:
+        raise NeedsSync(base.head)
+
+
+def _merge_local(root, state, expected):
+    git(root, "merge", "--ff-only", "--no-autostash", expected)
+    if output(root, "rev-parse", "HEAD", "refs/heads/" + state["base"]).splitlines() != [
+        expected, expected
+    ]:
+        raise Blocked("merge result differs from validated candidate")
+
+
 def merge_validated_candidate(result: _ValidatedCandidate) -> dict:
     """Consume a successful in-call validation, complete status and ff-only merge.
 
@@ -1038,24 +1148,31 @@ def merge_validated_candidate(result: _ValidatedCandidate) -> dict:
     if not isinstance(result, _ValidatedCandidate) or result.returncode:
         raise Blocked("final candidate validation failed; no merge")
     candidate = result.candidate
-    root, _, path, state = load(candidate.root, Path(candidate.task_file).stem)
+    task_id = Path(candidate.task_file).stem
+    # Reuse only the location of the lock. Both checkout identities and
+    # lifecycle contents must be checked after validation, under that lock.
+    if candidate.local_repository:
+        root, _ = candidate.local_repository
+        if root.resolve() != root or not root.is_dir():
+            raise Blocked("primary checkout changed during validation")
+    else:
+        root, _, _, _ = load(candidate.root, task_id)
     with lifecycle_lock(root):
-        root, _, path, state = load(candidate.root, Path(candidate.task_file).stem)
-        target = task_worktree(root, state)
-        if (
-            target != candidate.root
-            or _without_ruff_cache(target, changed_paths(target))
-            or output(target, "rev-parse", "HEAD") != candidate.candidate_head
-        ):
-            raise Blocked("validated candidate/base changed; no merge")
-        base = (
-            None if state.get("integrationMode") == "pr" else base_worktree(root, state)
-        )
-        if (
-            base is not None
-            and output(base, "rev-parse", "HEAD") != candidate.base_commit
-        ):
-            raise NeedsSync(output(base, "rev-parse", "HEAD"))
+        root, common, path, state = load(candidate.root, task_id, resolved=candidate.local_repository)
+        if candidate.local_repository and state.get("integrationMode") == "pr":
+            raise Blocked("integration mode changed during validation")
+        local = state.get("integrationMode") != "pr"
+        if local:
+            target = candidate.root
+            _check_local_merge(root, common, state, target, candidate.candidate_head, candidate.base_commit)
+        else:
+            target = task_worktree(root, state)
+            if (
+                target != candidate.root
+                or _without_ruff_cache(target, changed_paths(target))
+                or output(target, "rev-parse", "HEAD") != candidate.candidate_head
+            ):
+                raise Blocked("validated candidate/base changed; no merge")
         if paths(target, "ls-files", "-z", "tasks"):
             raise Blocked("contracts must remain ignored; no status commit")
         task_path = target / candidate.task_file
@@ -1067,36 +1184,23 @@ def merge_validated_candidate(result: _ValidatedCandidate) -> dict:
             if tasks.status(text) == "running"
             else text
         )
-        if base is not None:
-            _require_python_quality(
-                target, candidate.candidate_head, candidate.changed_paths
-            )
-            base = base_worktree(root, state)
-        if (
-            tasks.read_task_snapshot(target, candidate.task_file, live=True).text
-            != text
-            or _without_ruff_cache(target, changed_paths(target))
+        if local:
+            if _require_python_quality(target, candidate.candidate_head, candidate.changed_paths):
+                _check_local_merge(root, common, state, target, candidate.candidate_head, candidate.base_commit)
+        elif (
+            _without_ruff_cache(target, changed_paths(target))
             or output(target, "rev-parse", "HEAD") != candidate.candidate_head
         ):
             raise Blocked("validated state changed during task completion; no merge")
-        if (
-            base is not None
-            and output(base, "rev-parse", "HEAD") != candidate.base_commit
-        ):
-            raise NeedsSync(output(base, "rev-parse", "HEAD"))
-        if state.get("integrationMode") == "pr":
+        if tasks.read_task_snapshot(target, candidate.task_file, live=True).text != text:
+            raise Blocked("validated state changed during task completion; no merge")
+        if not local:
             if text != completed:
                 tasks.atomic_files({task_path: completed}, staging_directory=target)
             return module("worktree/worktree_pr.py", "worktree.worktree_pr").prepare(
                 root, path, state, candidate.base_commit, candidate.candidate_head
             )
-        git(base, "merge", "--ff-only", "--no-autostash", candidate.candidate_head)
-        if output(
-            base, "rev-parse", "HEAD"
-        ) != candidate.candidate_head or not ancestor(
-            root, candidate.candidate_head, state["base"]
-        ):
-            raise Blocked("merge result differs from validated candidate")
+        _merge_local(root, state, candidate.candidate_head)
         state["merged"] = candidate.candidate_head
         save(path, state)
         if text != completed:

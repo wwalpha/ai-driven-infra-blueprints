@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 from utils.git_changes import collect_working_paths, read_paths
@@ -47,7 +48,7 @@ def output(root, *args, runner=None):
     return runner(root, *args).stdout.strip()
 
 
-def _repository_identity(where: Path) -> tuple[Path, Path]:
+def _checkout_identity(where: Path) -> tuple[Path, Path, Path]:
     values = output(
         where,
         "rev-parse",
@@ -55,24 +56,30 @@ def _repository_identity(where: Path) -> tuple[Path, Path]:
         "--is-bare-repository",
         "--path-format=absolute",
         "--git-common-dir",
+        "--absolute-git-dir",
     ).splitlines()
     # A newline in a path makes the batched output ambiguous.
-    if len(values) != 3:
+    if len(values) != 4:
         values = [
             output(where, "rev-parse", "--show-toplevel"),
             output(where, "rev-parse", "--is-bare-repository"),
             output(where, "rev-parse", "--path-format=absolute", "--git-common-dir"),
+            output(where, "rev-parse", "--absolute-git-dir"),
         ]
-    root, bare, common = values
+    root, bare, common, directory = values
     root = Path(root).resolve()
     if bare != "false":
         raise Blocked("a non-bare Git repository is required")
-    return root, Path(common).resolve()
+    return root, Path(common).resolve(), Path(directory).resolve()
+
+
+def _repository_identity(where: Path) -> tuple[Path, Path]:
+    root, common, _ = _checkout_identity(where)
+    return root, common
 
 
 def repository(where: Path) -> tuple[Path, Path, Path]:
-    root, common = _repository_identity(where)
-    git_dir = Path(output(root, "rev-parse", "--absolute-git-dir")).resolve()
+    root, common, git_dir = _checkout_identity(where)
     if git_dir == common:
         return root, common, root
     if common.name != ".git" or not common.parent.is_dir():
@@ -97,8 +104,12 @@ def state_path(primary, task_id):
     return metadata_directory(primary) / "tasks" / f"{task_id}.json"
 
 
-def load(where, task_id):
-    root, common, primary = repository(where)
+def load(where, task_id, *, resolved=None):
+    """Reuse only the lock location. Always read lifecycle data from disk."""
+    if resolved is None:
+        _, common, primary = repository(where)
+    else:
+        primary, common = resolved
     return _load(primary, common, task_id)
 
 
@@ -138,14 +149,14 @@ def paths(root, *args, runner=None):
 
 def task_start_commit(root, task_file):
     """Return the recorded Task diff boundary, independent of the current base."""
-    _, _, primary = repository(root)
+    _, common, primary = repository(root)
     path = state_path(primary, Path(task_file).stem)
     managed = root.resolve().parent == primary / ".worktrees"
     if not path.exists():
         if managed:
             raise Blocked("managed worktree task lifecycle state missing")
         return None
-    _, _, _, state = load(root, Path(task_file).stem)
+    _, _, _, state = _load(primary, common, Path(task_file).stem)
     if Path(state["worktree"]).resolve() != root.resolve():
         if managed:
             raise Blocked("selected task lifecycle belongs to another worktree")
@@ -178,18 +189,21 @@ def committed_task_paths(root, task_file):
     )
 
 
+_OPERATIONS = (
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "rebase-merge",
+    "rebase-apply",
+    "sequencer",
+)
+_OPERATION_ARGS = tuple(arg for name in _OPERATIONS for arg in ("--git-path", name))
+
+
 def idle_operations(root, *, runner=None):
-    names = (
-        "MERGE_HEAD",
-        "CHERRY_PICK_HEAD",
-        "REVERT_HEAD",
-        "rebase-merge",
-        "rebase-apply",
-        "sequencer",
-    )
-    arguments = [argument for name in names for argument in ("--git-path", name)]
+    names = _OPERATIONS
     resolved = output(
-        root, "rev-parse", "--path-format=absolute", *arguments, runner=runner
+        root, "rev-parse", "--path-format=absolute", *_OPERATION_ARGS, runner=runner
     ).splitlines()
     # Newlines in a Git directory make the batched output ambiguous.
     if len(resolved) != len(names):
@@ -204,7 +218,11 @@ def idle_operations(root, *, runner=None):
             )
             for name in names
         ]
-    for name, value in zip(names, resolved, strict=False):
+    _check_operations(resolved)
+
+
+def _check_operations(resolved):
+    for name, value in zip(_OPERATIONS, resolved, strict=True):
         path = Path(value)
         if path.exists():
             raise Blocked(f"unfinished Git operation: {name}; worktree retained")
@@ -276,6 +294,80 @@ def task_worktree(root, state):
         )
     idle_git(target)
     return target
+
+
+@dataclass(frozen=True)
+class LocalCheckout:
+    root: Path
+    head: str
+    changes: frozenset[str]
+
+
+def local_checkout(primary, common, state, *, base=False, setup=False):
+    """Read one live checkout for a single local decision. Never retain across writes."""
+    root = primary if base else Path(state["worktree"])
+    directory = common if base else task_git_directory(common, root)
+    ref = "refs/heads/" + (state["base"] if base else state["branch"])
+    values = output(
+        root, "rev-parse", "--show-toplevel", "--is-bare-repository",
+        "--path-format=absolute", "--git-common-dir", "--absolute-git-dir",
+        *_OPERATION_ARGS, "HEAD^{commit}", ref + "^{commit}", "--symbolic-full-name", "HEAD",
+    ).splitlines()
+    if len(values) == 7 + len(_OPERATIONS):
+        top, bare, shared, admin, *markers, head, tip, branch = values
+        identity = Path(top).resolve(), Path(shared).resolve(), Path(admin).resolve()
+        _check_operations(markers)
+    else:
+        # Embedded newlines make the batched paths ambiguous.
+        identity = _checkout_identity(root)
+        bare = "false"
+        idle_operations(root)
+        head = output(root, "rev-parse", "--verify", "HEAD^{commit}")
+        tip = output(root, "rev-parse", "--verify", ref + "^{commit}")
+        branch = output(root, "symbolic-ref", "HEAD")
+    if bare != "false" or identity != (root, common, directory) or branch != ref or head != tip:
+        if base:
+            raise Blocked("local base must be checked out in the primary worktree")
+        raise Blocked("task worktree Git identity or branch changed; retain it for review")
+    if setup:
+        # Setup only needs the conflict guard, not the complete untracked tree.
+        if paths(root, "diff", "--name-only", "--diff-filter=U", "-z"):
+            raise Blocked("unresolved index conflicts; worktree retained")
+        return LocalCheckout(root, head, frozenset())
+    changes = working_changes(root, expected_head=head)
+    if base and changes:
+        raise Blocked(f"base worktree is dirty: {root}; task commit/worktree retained")
+    return LocalCheckout(root, head, changes)
+
+
+def working_changes(root, *, expected_head):
+    """Collect the union only. Disable rename folding so both paths stay visible."""
+    result = git(
+        root, "--no-optional-locks", "status", "--porcelain=v2", "-z",
+        "--branch", "--no-ahead-behind", "--no-renames", "--untracked-files=all",
+        "--ignore-submodules=none",
+    )
+    changes = set()
+    oid = None
+    for line in result.stdout.split("\0"):
+        if not line:
+            continue
+        if line.startswith("# branch.oid "):
+            oid = line.removeprefix("# branch.oid ")
+            continue
+        if line.startswith("# "):
+            continue
+        if line.startswith("u "):
+            raise Blocked("unresolved index conflicts; worktree retained")
+        if line.startswith("? "):
+            changes.add(line[2:])
+        elif line.startswith("1 "):
+            changes.add(line.split(" ", 8)[8])
+        else:
+            raise Blocked("unexpected Git status record; retain worktree for review")
+    if oid != expected_head:
+        raise Blocked("checkout HEAD changed during inspection; retain worktree for review")
+    return frozenset(changes)
 
 
 def subprocess_bytes(root, revision, relative):

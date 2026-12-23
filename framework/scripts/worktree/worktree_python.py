@@ -206,8 +206,8 @@ def requirement_differences(root, directory, content):
     ]
 
 
-def setup(root, previous):
-    directory = shared_directory(root)
+def setup(root, previous, *, primary=None):
+    directory = shared_directory(root) if primary is None else wt.metadata_directory(primary) / "python-env"
     primary = directory.parents[2]
     lock = directory.with_name("python-env.setup-lock")
     # A competing builder may be between mkdir and its ownership record.
@@ -316,9 +316,9 @@ def setup(root, previous):
         lock.rmdir()
 
 
-def runtime(root, *, synchronize=True):
+def runtime(root, *, synchronize=True, repository=None):
     """Resolve ready lifecycle metadata afresh; no shell activation or saved PATH needed."""
-    _, _, primary = wt.repository(root)
+    _, common, primary = repository or wt.repository(root)
     path = wt.metadata_directory(primary) / "tasks" / f"{root.name}.json"
     if not path.is_file():
         if root.parent == primary / ".worktrees":
@@ -331,7 +331,7 @@ def runtime(root, *, synchronize=True):
         if root.parent == primary / ".worktrees":
             raise ValueError("managed worktree Python registration mismatch")
         return None
-    _, _, _, state = wt.load(root, root.name)
+    _, _, _, state = wt._load(primary, common, root.name)
     setup_state = state.get("python_setup", {})
     if setup_state.get("status") != "ready":
         raise ValueError(
@@ -341,7 +341,7 @@ def runtime(root, *, synchronize=True):
         raise ValueError(
             f"Python setup kind is missing or unsupported; run framework/scripts/worktree-cli.py setup --task-id {state['task_id']}"
         )
-    directory = shared_directory(root)
+    directory = wt.metadata_directory(primary) / "python-env"
     interpreter = python_path(directory)
     if setup_state.get("interpreter") != str(interpreter) or setup_state.get(
         "bin"

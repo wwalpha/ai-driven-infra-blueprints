@@ -62,6 +62,10 @@ def check_finalize_rejects_incomplete_leaves(tmp_path):
             wt, "load", return_value=(tmp_path, None, tmp_path / "state.json", state)
         ),
         patch.object(wt, "lifecycle_lock", return_value=nullcontext()),
+        patch.object(
+            wt, "local_changes",
+            return_value=SimpleNamespace(checkout=SimpleNamespace(root=tmp_path), total=set()),
+        ),
         patch.object(wt, "task_worktree", return_value=tmp_path),
         patch.object(
             wt,
@@ -119,6 +123,10 @@ def check_finalize_workflow_diagnostic(
         patch.object(
             wt, "load", return_value=(tmp_path, None, tmp_path / "state.json", state)
         ),
+        patch.object(
+            wt, "local_changes",
+            return_value=SimpleNamespace(checkout=SimpleNamespace(root=tmp_path), total={source}),
+        ),
         patch.object(wt, "task_worktree", return_value=tmp_path),
         patch.object(wt, "integration_changed_paths", return_value={source}),
         patch.object(wt.python_env, "runtime", side_effect=RuntimeError("model path")),
@@ -158,6 +166,10 @@ def _check_invalid_model_contract_blocks_finalize_and_prepare(tmp_path):
     with (
         patch.object(
             wt, "load", return_value=(tmp_path, None, tmp_path / "state.json", state)
+        ),
+        patch.object(
+            wt, "local_changes",
+            return_value=SimpleNamespace(checkout=SimpleNamespace(root=tmp_path), total={source}),
         ),
         patch.object(wt, "task_worktree", return_value=tmp_path),
         patch.object(wt, "integration_changed_paths", return_value={source}),
@@ -252,37 +264,24 @@ def check_candidate_staleness(tmp_path, change):
     )
     state = dict(task_file=name, branch="task", base="main")
     result = wt._ValidatedCandidate(candidate, 0)
-    heads = iter(["head", "base", "changed", "base"])
+    inspected = [
+        worktree_state.LocalCheckout(
+            target, "changed" if change == "head" else "head",
+            frozenset({"file.txt"}) if change == "dirty" else frozenset(),
+        ),
+        worktree_state.LocalCheckout(
+            base, "changed" if change in {"base", "base_rewritten"} else "base", frozenset()
+        ),
+        worktree_state.LocalCheckout(target, "changed", frozenset()),
+    ]
     with (
         patch.object(
             wt, "load", return_value=(tmp_path, None, tmp_path / "state.json", state)
         ),
         patch.object(wt, "lifecycle_lock", return_value=nullcontext()),
-        patch.object(wt, "task_worktree", return_value=target),
-        patch.object(wt, "base_worktree", return_value=base),
-        patch.object(
-            wt,
-            "changed_paths",
-            return_value={"file.txt"} if change == "dirty" else set(),
-        ),
+        patch.object(worktree_state, "local_checkout", side_effect=inspected),
+        patch.object(wt, "_require_python_quality", return_value=True),
         patch.object(wt, "paths", return_value=set()),
-        patch.object(
-            wt,
-            "output",
-            side_effect=lambda root, *args: next(heads)
-            if change == "completion"
-            else (
-                "changed"
-                if change in {"base", "base_rewritten"}
-                and root == base
-                or change == "head"
-                and root == target
-                else "base"
-                if root == base
-                else "head"
-            ),
-        ),
-        patch.object(wt, "ancestor", return_value=change != "base_rewritten"),
         patch.object(
             wt, "git", side_effect=AssertionError("stale candidate must not merge")
         ),
@@ -315,15 +314,11 @@ def check_merge_failure_does_not_complete(tmp_path):
             wt, "load", return_value=(tmp_path, None, tmp_path / "state.json", state)
         ),
         patch.object(wt, "lifecycle_lock", return_value=nullcontext()),
-        patch.object(wt, "task_worktree", return_value=target),
-        patch.object(wt, "base_worktree", return_value=tmp_path),
-        patch.object(wt, "changed_paths", return_value=set()),
+        patch.object(worktree_state, "local_checkout", side_effect=[
+            worktree_state.LocalCheckout(target, "head", frozenset()),
+            worktree_state.LocalCheckout(tmp_path, "base", frozenset()),
+        ]),
         patch.object(wt, "paths", return_value=set()),
-        patch.object(
-            wt,
-            "output",
-            side_effect=lambda root, *args: "head" if root == target else "base",
-        ),
         patch.object(wt, "git", side_effect=wt.Blocked("merge failed")),
         pytest.raises(wt.Blocked, match="merge failed"),
     ):
@@ -352,7 +347,7 @@ def check_final_candidate_scope(tmp_path, kind):
         )
     (tmp_path / "tasks").mkdir()
     (tmp_path / name).write_text(text)
-    state = dict(task_file=name, merged=None, python_setup={"status": "ready"})
+    state = dict(task_file=name, merged=None, tip="head", python_setup={"status": "ready"})
     scope = (
         {("dev", "team", "iam")}
         if kind == "model"
@@ -365,9 +360,13 @@ def check_final_candidate_scope(tmp_path, kind):
             wt, "load", return_value=(tmp_path, None, tmp_path / "state.json", state)
         ),
         patch.object(wt, "lifecycle_lock", return_value=nullcontext()),
+        patch.object(
+            wt, "local_changes",
+            return_value=SimpleNamespace(checkout=SimpleNamespace(root=tmp_path), total={source}),
+        ),
         patch.object(wt, "task_worktree", return_value=tmp_path),
         patch.object(wt, "integration_changed_paths", return_value={source}),
-        patch.object(wt, "_prepare_commit", return_value="base"),
+        patch.object(wt, "_prepare_commit", return_value=("base", "head", {source})),
         patch.object(wt, "output", return_value="head"),
         patch.object(wt, "paths", return_value={source}),
         patch.object(
