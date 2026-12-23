@@ -327,6 +327,18 @@ def check_resource_reading_inputs(tmp_path):
                 '"$modelRef"'
                 in json.loads(result.stdout)["desired.row.001-003.document"][2]
             )
+        # Short names expand only the selected rows, including exact value source lines.
+        first = json.loads(cli("find", "Description", "--property", "--limit", "1").stdout)
+        assert first["total"] == 60
+        hit = first["matches"]
+        assert hit["desired.row.001-001.value"] == extracted["desired.row.001-001.value"]
+        assert hit["desired.resource.001.logicalId"][2] == "KMS_Key_001"
+        assert not any(".002" in key for key in hit)
+        assert json.loads(cli("find", "KMS.Alias.Description", "--property").stdout)["total"] == 2
+        assert json.loads(cli("find", "Descrip", "--property").stdout)["total"] == 0
+        identity = json.loads(cli("resource", "KMS_Key_001", "--identity-only").stdout)
+        assert identity and all(key.startswith("desired.resource.001.") for key in identity)
+        assert cli("resource", "001", "--identity-only", "--property", "KMS.Key.KeyId").returncode == 2
         # Pages preserve full search order across parts and always disclose the total.
         all_hits = json.loads(cli("find", "Description").stdout)
         assert len(all_hits) > 2

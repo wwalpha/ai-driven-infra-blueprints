@@ -134,14 +134,18 @@ def read_resource(model_path: Path, selector: str) -> dict[str, tuple[Path, int,
 
 @input_scope
 def read_resources(
-    model_path: Path, selectors: list[str], *, fields: list[str] | None = None
+    model_path: Path, selectors: list[str], *, fields: list[str] | None = None, identity_only=False
 ) -> dict[str, tuple[Path, int, str]]:
     """Return the union of selected resource groups with original source locations."""
     owner = _imports_model_format.owner
     loaded = load_model(model_path.absolute())
     resources = dict(entries(loaded.values, "desired.resource."))
     numbers = [_resource_number(resources, selector) for selector in selectors]
-    keys = _group_keys(loaded.values, resources, numbers, loaded.scope, validate_only=bool(fields))
+    keys = _group_keys(
+        loaded.values, resources, numbers, loaded.scope, validate_only=bool(fields) or identity_only
+    )
+    if identity_only:
+        return _identity_records(loaded, numbers)
     if fields:
         return _property_records(loaded, numbers, fields)
     selected = {
@@ -152,6 +156,16 @@ def read_resources(
         for key, value in loaded.authoritative.items()
         if owner(key, loaded.authoritative) in selected
     }
+
+
+def _identity_records(loaded, numbers):
+    result = {}
+    for number in numbers:
+        for field in ("resourceType", "logicalId", "cfn-logicalId", "resourceMode", "placementName"):
+            key = f"desired.resource.{number}.{field}"
+            if key in loaded.authoritative:
+                result[key] = (*loaded.locations[key], loaded.authoritative[key])
+    return result
 
 
 def _property_records(loaded, numbers, fields):
@@ -224,20 +238,44 @@ def find_model(model_path: Path, query: str) -> dict[str, tuple[Path, int]]:
 
 
 @input_scope
-def find_page(model_path: Path, query: str, *, limit=None, offset=0):
+def find_page(model_path: Path, query: str, *, limit=None, offset=0, property_search=False):
     """Count every match but retain only the requested page of source locations."""
+    if property_search and limit is None:
+        limit = 5
     if offset < 0 or (offset and limit is None) or (limit is not None and limit < 1):
         raise ValueError("use a positive --limit and a nonnegative --offset with --limit")
     loaded = load_model(model_path.absolute())
     locations = {}
     total = 0
     for key, value in loaded.authoritative.items():
-        if query not in key + "=" + value:
+        if property_search:
+            if not key.startswith("desired.row.") or not key.endswith(".property"):
+                continue
+            if query not in (value, value.rsplit(".", 1)[-1]):
+                continue
+        elif query not in key + "=" + value:
             continue
         if total >= offset and (limit is None or len(locations) < limit):
             locations[key] = loaded.locations[key]
         total += 1
+    if property_search:
+        return _matched_rows(loaded, locations), total
     return locations, total
+
+
+def _matched_rows(loaded, locations):
+    """Return only the paged rows, even for repeated properties on one resource."""
+    result = {}
+    numbers = set()
+    for key in locations:
+        prefix = key.removesuffix("property")
+        numbers.add(_imports_model_format.owner(key, loaded.authoritative)[1])
+        for field in ("property", "value"):
+            row_key = prefix + field
+            if row_key in loaded.authoritative:
+                result[row_key] = (*loaded.locations[row_key], loaded.authoritative[row_key])
+    result.update(_identity_records(loaded, sorted(numbers)))
+    return result
 
 
 def load_model(scope, read_context=None):

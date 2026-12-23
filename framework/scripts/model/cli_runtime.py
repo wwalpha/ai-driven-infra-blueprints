@@ -222,16 +222,19 @@ def execute(args):
                 result = trace_model(args.model, args.key)
             elif args.command in {"resource", "find"}:
                 if args.command == "resource":
-                    selected = read_resources(args.model, args.selector, fields=args.fields)
+                    selected = read_resources(
+                        args.model, args.selector, fields=args.fields, identity_only=args.identity_only
+                    )
                 else:
                     selected, total = find_page(
-                        args.model, args.selector, limit=args.limit, offset=args.offset
+                        args.model, args.selector, limit=args.limit, offset=args.offset,
+                        property_search=args.property_search,
                     )
                 result = {
                     key: [str(origin[0]), *origin[1:]]
                     for key, origin in selected.items()
                 }
-                if args.command == "find" and args.limit is not None:
+                if args.command == "find" and (args.limit is not None or args.property_search):
                     result = {"total": total, "offset": args.offset, "matches": result}
             elif args.command == "render":
                 snapshot = load_model(args.model)

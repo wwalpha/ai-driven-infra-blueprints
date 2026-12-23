@@ -110,11 +110,20 @@ def main(argv=None):
         command.add_argument("model", type=Path)
         command.add_argument("selector", nargs="+" if name == "resource" else None)
         if name == "resource":
-            command.add_argument(
+            projection = command.add_mutually_exclusive_group()
+            projection.add_argument(
+                "--identity-only", action="store_true",
+                help="only resource identity and placement, excluding related resources",
+            )
+            projection.add_argument(
                 "--property", action="append", dest="fields", metavar="NAME",
                 help="exact formal property on each selected resource, repeatable",
             )
         else:
+            command.add_argument(
+                "--property", action="store_true", dest="property_search",
+                help="match a formal or short property name, show identity and value (default 5 rows)",
+            )
             command.add_argument("--limit", type=int, help="return a page of locations with total count")
             command.add_argument("--offset", type=int, default=0, help="skip matches with --limit")
     consumers = commands.add_parser(
