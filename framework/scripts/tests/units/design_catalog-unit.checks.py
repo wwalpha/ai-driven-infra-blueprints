@@ -26,10 +26,55 @@ from support.design_catalog_fixtures import (
     sys,
     tempfile,
 )
+from support.model_reference_fixtures import reference
+from utils.json_format import AwsDocumentError, validate_aws_document
 from validation.design_tables import check_api_design_rows as validate_api_rows
 
 if not __debug__:
     raise SystemExit("Focused checks require assertions; run without -O")
+
+
+def test_intrinsic_schema():
+    """Resolved JSON uses provider constraints, symbolic values retain known types."""
+
+    catalog = DesignSchemaCatalog(ROOT)
+    kind = "DataZone.EnvironmentBlueprintConfiguration"
+    field = "RegionalParameters[].Parameters"
+    join = {"Fn::Join": [",", ["a", "b"]]}
+    sub = {"Fn::Sub": "s3://abc"}
+    nested = {"Fn::Sub": ["s3://${Path}", {"Path": join}]}
+    symbolic = {"Fn::Join": ["/", [sub, reference()]]}
+    document = {
+        "Subnets": join,
+        "S3Location": sub,
+        "Nested": nested,
+        "Unknown": symbolic,
+    }
+    assert not catalog.literal_errors(kind, field, json.dumps(document))
+    assert not catalog.typed_literal_errors(kind, field, document)
+    with pytest.raises(AwsDocumentError):
+        validate_aws_document({"Subnets": join})
+    for expression in (join, sub, nested, symbolic, {"Fn::Sub": "${Missing}"}):
+        assert catalog._item_errors({"type": "number"}, expression, kind, field)
+        assert catalog.api_value_errors(
+            "QuickSight.Group", {"type": "integer"}, expression, "Test"
+        )
+    constrained = {"type": "string", "pattern": "^ok$", "maxLength": 2}
+    assert len(catalog._item_errors(constrained, nested, kind, field)) == 2
+    assert not catalog._item_errors(constrained, symbolic, kind, field)
+    assert not catalog._item_errors(
+        constrained, {"Fn::Sub": ["${Id}", {"Id": reference()}]}, kind, field
+    )
+    assert catalog.typed_literal_errors(kind, field, {"Bad": {}, "Good": symbolic})
+    for invalid in (
+        {"Fn::Join": [1, ["a"]]},
+        {"Fn::Join": ["", [reference(), {}]]},
+        {"Fn::Join": ["", [{"Fn::Sub": "${bad"}]]},
+        {"Fn::Sub": ["${x}", {"x": []}]},
+        {"Fn::Sub": "bad", "extra": 1},
+    ):
+        with pytest.raises(AwsDocumentError):
+            catalog.typed_literal_errors(kind, field, {"Invalid": invalid})
 
 
 def check_api_schema():

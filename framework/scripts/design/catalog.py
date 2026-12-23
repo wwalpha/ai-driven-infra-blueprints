@@ -12,6 +12,7 @@ import utils.aws_catalogs as _imports_utils_aws_catalogs
 import utils.aws_mappings as _imports_utils_aws_mappings
 import utils.aws_schemas as _imports_utils_aws_schemas
 import utils.cloudformation.schema as _dependency_cloudformation_schema
+from contracts.model import MODEL_PENDING_DEPLOY
 from model.reference_nodes import is_reference, parse
 from services.macie.design import MACIE_JOB as MACIE_JOB
 from services.macie.display import job_errors, job_rule_inputs
@@ -51,6 +52,26 @@ def property_paths_with_parents(paths: set[str]) -> set[str]:
             present.update((path, path.removesuffix("[]")))
             path = path.rpartition(".")[0]
     return present
+
+
+def _project_item(node, value):
+    """None diagnostics means the caller still needs to validate a concrete value."""
+    if not _imports_json_intrinsics.intrinsic(value):
+        return value, None
+    projected = _imports_json_intrinsics.project_document(value)
+    if projected != MODEL_PENDING_DEPLOY and not _imports_json_intrinsics.intrinsic(
+        projected
+    ):
+        return projected, None
+    actual = _imports_json_intrinsics.result_type(value)
+    expected = node.get("type")
+    allowed = expected if isinstance(expected, list) else [expected]
+    if actual == "integer" and "number" in allowed:
+        return value, []
+    if actual and expected and actual not in allowed:
+        return value, [f"must be {expected}"]
+    # Projection owns unresolved diagnostics. No literal constraints are proven yet.
+    return value, []
 
 
 class DesignSchemaCatalog(CloudFormationSchemaCatalog):
@@ -117,6 +138,11 @@ class DesignSchemaCatalog(CloudFormationSchemaCatalog):
         if is_reference(value):
             parse(value)
             return []
+        if _imports_json_intrinsics.intrinsic(value):
+            node = self.property_schema(resource_type, property_path)
+            value, errors = _project_item(node, value)
+            if errors is not None:
+                return errors
         return super().typed_literal_errors(resource_type, property_path, value)
 
     def _item_errors(self, node, value, resource_type, property_path):
@@ -129,19 +155,19 @@ class DesignSchemaCatalog(CloudFormationSchemaCatalog):
             and endpoint_dns_operand(value) is not None
         ):
             return []  # The Model reference validator checks the producer.
+        value, errors = _project_item(node, value)
+        if errors is not None:
+            return errors
         return super()._item_errors(node, value, resource_type, property_path)
 
     def api_value_errors(
         self, resource_type: str, node: dict, value, path: str
     ) -> list[str]:
         """Validate the JSON Schema subset used by the pinned API snapshot."""
-        intrinsic = _imports_json_intrinsics.intrinsic
-        project_document = _imports_json_intrinsics.project_document
-        if intrinsic(value):
-            value = project_document(value)
-            if intrinsic(value):
-                return []  # An unresolved expression has no proven literal type/value yet.
         node = self._resolve(self.schema(resource_type), node)
+        value, errors = _project_item(node, value)
+        if errors is not None:
+            return [f"{path}: {error}" for error in errors]
         expected = node.get("type")
         if is_reference(value):
             parse(value)

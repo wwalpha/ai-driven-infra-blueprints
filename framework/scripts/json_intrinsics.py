@@ -19,6 +19,35 @@ def intrinsic(value):
     )
 
 
+def result_type(value):
+    """Return only types guaranteed without template or Model bindings."""
+    name = next(iter(value))
+    if name in {
+        "Fn::Join",
+        "Fn::Sub",
+        "Fn::Base64",
+        "Fn::ToJsonString",
+        "Fn::ImportValue",
+        "Fn::GetStackOutput",
+    }:
+        return "string"
+    if name in {"Fn::Split", "Fn::GetAZs", "Fn::Cidr"}:
+        return "array"
+    if name in {"Fn::Equals", "Fn::And", "Fn::Or", "Fn::Not"}:
+        return "boolean"
+    if name == "Fn::Length":
+        return "integer"
+    return None
+
+
+def _string_operand(value):
+    return (
+        isinstance(value, str)
+        or is_reference(value)
+        or (intrinsic(value) and result_type(value) in {None, "string"})
+    )
+
+
 def _project_document_fail(pointer, value, reason):
     raise AwsDocumentError(pointer, value, reason)
 
@@ -115,12 +144,12 @@ def _recursive_project_document_syntax(fail, /, value, pointer=""):
                     fail(pointer, value, "intrinsic must contain exactly one function")
                 shape_argument = argument
                 if (
-                    name == "Fn::Select"
+                    name in {"Fn::Select", "Fn::Join"}
                     and isinstance(argument, list)
                     and len(argument) == 2
                     and is_reference(argument[1])
                 ):
-                    parse(argument[1], pointer + "/Fn::Select/1")
+                    parse(argument[1], pointer + "/" + name + "/1")
                     shape_argument = [
                         argument[0],
                         {"Fn::GetAtt": ["Resource", "Attribute"]},
@@ -128,6 +157,16 @@ def _recursive_project_document_syntax(fail, /, value, pointer=""):
                 error = intrinsic_shape_error(name, shape_argument)
                 if error:
                     fail(pointer, value, f"invalid {name} structure: {error}")
+                if name == "Fn::Join":
+                    parts = argument[1]
+                    if isinstance(parts, list):
+                        if not all(map(_string_operand, parts)):
+                            fail(pointer, value, "invalid Fn::Join string operand")
+                    elif intrinsic(parts) and result_type(parts) not in {None, "array"}:
+                        fail(pointer, value, "Fn::Join requires a list")
+                if name == "Fn::Sub" and isinstance(argument, list):
+                    if not all(map(_string_operand, argument[1].values())):
+                        fail(pointer, value, "invalid Fn::Sub variable value")
         for key, child in value.items():
             _recursive_project_document_syntax(
                 fail, child, pointer + "/" + key.replace("~", "~0").replace("/", "~1")

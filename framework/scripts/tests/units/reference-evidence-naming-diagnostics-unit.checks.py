@@ -13,14 +13,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pytest
+from aws_mapping_display import selected_rows, validation_rows
 from comparison import Comparison
 from comparison.contracts import FormOutcome
 from comparison.reference_evidence import compare_expression
 from comparison.resource import inactive_evidence
 from comparison.result import identifier
+from design.layout import resource_display_name
 from issues.materials import naming_materials
 from issues.publication import save_scan
-from issues.review import review_snapshot
+from issues.review import naming_violations, review_snapshot
+from model.validations.naming import naming_errors, naming_targets
+from model.validations.schema import validate_required_properties
 from support.comparison_cases import projected
 from support.issues_scan_fixtures import (
     review_for,
@@ -29,11 +33,14 @@ from support.issues_scan_fixtures import (
     task,
 )
 from support.model_reference_fixtures import reference as model_ref
+from support.model_reference_fixtures import resource_values
 from support.regression_cases import case_ids
 from utils.cloudformation.inputs import Blocked
 from utils.iac_values import (
     Expression,
 )
+from validation.design import catalog_design_properties
+from validation.design_tables import pending_identifier
 
 if not __debug__:
     raise SystemExit("Focused checks require assertions; run without -O")
@@ -70,6 +77,102 @@ def test_naming_import_provider_constraint_from_materials(
     case_runner.run(
         "reference_evidence", case_id, partial(_execute_naming_provider, tmp_path)
     )
+
+
+@pytest.mark.parametrize(
+    "mode,source_id,invalid",
+    [
+        ("CREATE", "qsds-example-fixture-snowflake-team", False),
+        ("CREATE", "other", True),
+        ("IMPORT", "other", False),
+    ],
+)
+def test_datasource_naming(mode, source_id, invalid):
+    """Issues selects the physical ID while the provider still validates the display name."""
+
+    comparison = fixture()
+    comparison.services = ["quicksight"]
+    kind = "QuickSight.DataSource"
+    name = "Snowflake 営業部 参照可"
+    rows = resource(
+        comparison,
+        "quicksight",
+        "001",
+        kind,
+        "Source",
+        [("Name", name, None), ("DataSourceId", source_id, None)],
+    )
+    for _, row in rows:
+        row["comment"] = ""
+    comparison.resources["quicksight"]["001"]["resourceMode"] = mode
+    display = [[rid, row["property"], row["value"], ""] for rid, row in rows]
+    assert resource_display_name(kind, display, root=ROOT) == name
+    assert not naming_errors(ROOT, kind, display, mode)
+    assert "Name" in comparison.catalog.required_design_properties(kind)
+    for bad in ("", "a" * 129):
+        assert naming_errors(ROOT, kind, [["1", kind + ".Name", bad]], mode)
+    targets = naming_targets(ROOT, "QuickSight")
+    assert targets["QuickSight.Group"] == {"GroupName"}
+    assert targets["QuickSight.VPCConnection"] == {"Name"}
+    material, _ = naming_materials(comparison)
+    artifact = {
+        "naming_context": material,
+        "human_confirmations": {"confirmations": []},
+    }
+    violations = {
+        item["property"]: naming_violations(artifact, item)
+        for item in material["names"]
+    }
+    assert not violations["Name"]
+    assert [v["violation"] for v in violations["DataSourceId"]] == (
+        ["format"] if invalid else []
+    )
+
+
+def test_datasource_missing_display_name():
+    """Naming exemption does not remove the required provider property."""
+    _, values = resource_values(
+        ROOT, "quicksight", "QuickSight.DataSource", attribute="Type"
+    )
+    values["desired.row.001-001.value"] = "`SNOWFLAKE`"
+    with pytest.raises(
+        ValueError,
+        match=r"required provider schema property missing: QuickSight\.DataSource\.Name",
+    ):
+        validate_required_properties(values, ROOT)
+
+
+def test_output_visibility_and_pending_validation():
+    """Only formal outputs defer pending values, independently of Markdown selection."""
+
+    catalog = fixture().catalog
+    outputs = catalog_design_properties(ROOT)[2]
+    kind = "DataZone.Connection"
+    pending = "PENDING_DEPLOY"
+    for field, valid in (("DomainId", "dzd_example"), ("ConnectionId", "abc123")):
+        prop = kind + "." + field
+        assert prop not in outputs.get(kind, set())
+        _, values = resource_values(
+            ROOT, "datazone", kind, attribute=field, observed=pending
+        )
+        restored = validation_rows(
+            [], values, kind, values["desired.resource.001.logicalId"], ROOT
+        )
+        assert restored[0][1:3] == [prop, "`PENDING_DEPLOY`"]
+        assert not selected_rows(restored, ROOT)
+        for key in (prop, field):
+            assert pending_identifier(ROOT, kind, key, pending)
+            assert not pending_identifier(ROOT, kind, key, valid)
+            assert not pending_identifier(ROOT, kind, key, "bad!")
+        assert not catalog.literal_errors(kind, field, valid)
+        assert catalog.literal_errors(kind, field, "bad!")
+    assert "DataZone.Domain.Id" in outputs["DataZone.Domain"]
+    assert pending_identifier(ROOT, "DataZone.Domain", "Id", pending)
+    assert pending_identifier(
+        ROOT, "DataZone.EnvironmentBlueprintConfiguration", "DomainId", pending
+    )
+    assert not pending_identifier(ROOT, kind, "DomainIdentifier", pending)
+    assert catalog.literal_errors(kind, "DomainIdentifier", pending)
 
 
 def _execute_naming_provider(tmp_path, case):

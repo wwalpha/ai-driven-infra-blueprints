@@ -50,6 +50,7 @@ from services.macie.design import MACIE_JOB
 from services.macie.display import validate_bucket_table
 from services.reference_engine import REFERENCES
 from services.registry import REGISTRY
+from utils.aws_catalogs import catalogs_for
 from utils.input_cache import input_scope as input_scope
 from utils.input_cache import input_text
 from utils.property_path import definition_path
@@ -98,6 +99,13 @@ def check_cidr_value(path: Path, property_name: str, value: str, *, findings) ->
         source_path=path,
         cause_kind="input_invalid",
     )
+
+
+def pending_identifier(root, kind, prop, value):
+    """Hidden outputs still have identifier semantics when restored for validation."""
+    return value == MODEL_PENDING_DEPLOY and kind + "." + resource_property_path(
+        kind, prop
+    ) in catalogs_for(root).outputs(kind)
 
 
 def check_generated_identifier(
@@ -1083,10 +1091,8 @@ def check_design_tables(
                                 if len(shapes) > 1
                                 or pending_reference
                                 or is_service_role_reference(cells[1], cells[2])
-                                or (
-                                    cells[1]
-                                    in identifier_outputs.get(schema_type, set())
-                                    and raw_value == MODEL_PENDING_DEPLOY
+                                or pending_identifier(
+                                    definitions_root, schema_type, cells[1], raw_value
                                 )
                                 else row_literal_errors(
                                     schema_catalog,

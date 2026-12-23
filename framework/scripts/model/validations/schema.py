@@ -201,10 +201,6 @@ def _callback_check_model_inputs_literal_check(
         _state_check_model_inputs_337.row["value"],
     ):
         return
-    if "document" not in _state_check_model_inputs_337.row and has_reference(
-        _state_check_model_inputs_337.row["value"]
-    ):
-        return
     kind = ".".join(prop.split(".")[:2])
     literal_link_label = REGISTRY.presentation(kind).literal_link_label
     if (
