@@ -42,12 +42,16 @@ Use exactly one registration route.
 - Otherwise → generic registration below.
 
 **Generic registration only — Worktree root.** Prepare the [contract](../../../framework/rules/task-contract.md#task-registration) outside the repository.
+For managed Framework governance (including README edits), **extract the [required template](../../../framework/rules/task-contract.md#managed-framework-example) using its command**. Do not retype it.
+Every path in both lists must have literal backticks, e.g. `` - `README.md` ``. A bare path is invalid even if the file exists.
 Use the returned `task_file` for `<task-file>`. Register it as the first repository change.
 
 ```console
 python3 -B framework/scripts/worktree-cli.py run -B framework/scripts/task_contract.py --task-file <task-file> --source <external-contract>
 ```
 
+A successful registration is sufficient. For normal execution never add `task_contract.py --check`, `--check-resume-scope` or `--resume`.
+Use only the documented recovery procedure for a real suspension or an authorized contract refresh.
 On rejection use [Failures and cleanup](#failures-and-cleanup). On success go to 3 for local integration.
 
 **Explicit PR only — original root.** After registration and before validation select PR mode. Deploy cannot use PR mode.
@@ -140,7 +144,8 @@ python3 -B framework/scripts/worktree-cli.py sync-latest-base --task-id <task-id
 ```
 
 Local sync replays proven linear Task history. On `needs_validation` apply [revalidation](../../../framework/rules/loop-engineering.md#revalidation-after-sync) in the Worktree.
-After PASS or unchanged `ok`, return to 5 using the reviewed SHA as the next baseline.
+For unchanged tested inputs on a committed Framework candidate, skip plain `git diff --check` and return directly to 5 for candidate validation.
+After required checks or unchanged `ok`, return to 5 using the reviewed SHA as the next baseline.
 Stop on conflict, interrupted sync, unexpected HEAD or unknown outcome. Preserve the candidate. Never reset or abort automatically.
 
 ## Failures and cleanup
@@ -151,7 +156,7 @@ Apply [retry limits](../../../framework/rules/task-contract.md#retry-and-stop) a
 | Condition | Action |
 | --- | --- |
 | Sandbox denial | Follow the permission procedure above. |
-| Own contract omission | Correct the external source within scope and register again for the same Task. |
+| Own contract omission | For `invalid ## Modified files entry`, fix the quoted path in the external source. Never create a directory to fix syntax. Retry only after correcting the source within scope. |
 | Test or validation failure | Stop integration. Report the failing check. Only authorized fixes may proceed to affected checks and final validation. |
 | Setup failure | Keep allocation. Report setup error before explicit maintenance. |
 | Busy lock, unknown ownership, conflict or unclear failure | Stop for review. Never delete locks or edit lifecycle metadata. |

@@ -51,7 +51,7 @@ Select from the Human's request before loading a prompt. IaC-only work loads imp
 - For managed Worktree Tasks, use the generated Task ID and returned `tasks/<task-id>.md`. Register the Task contract as the first repository change with the requested type/target/Goal. Preserve other contracts and uncommitted changes; clean without a contract is idle.
 - Status: `running`/`suspend`/`completed`. `## Modified files` lists exact paths within Allowed paths for this contract, new files, generated outputs, parts and deletions. No globs, directories or other Task contracts.
 - When the child specifies registration use only that procedure. Otherwise register with `task_contract.py --task-file tasks/<task-name>.md --source <external-contract-file>`. Select per process with `BLUEPRINT_TASK_FILE` or `--task-file`; selection is mandatory with multiple running Tasks. Before changing a necessary new path, update Modified files/Allowed paths and refresh with the same selector.
-- For managed Framework governance use the [contract example](#managed-framework-example). Include the current contract in both path lists.
+- For managed Framework governance copy the [required template](#managed-framework-example). Include the current contract in both path lists.
 
 ## Managed Worktree resume
 
@@ -539,10 +539,24 @@ Validation remains FAIL; reports must state both and list accepted and unapprove
 
 ## Managed Framework example
 
-For a single-file governance change, replace every placeholder below. Use the returned
-`task_file` in **both** path lists. Repeat each additional exact path in both lists.
-Add checks for all requirements. Keep the external source outside the repository.
-Use the child contract for other Task types.
+For managed Framework governance extract the Markdown block below into a fresh external file. Do not reconstruct the lists by hand.
+From the Worktree root on macOS/Linux run this command, then edit only the placeholders in the printed file before registration.
+
+```sh
+contract_dir=$(mktemp -d) || exit 1
+contract="$contract_dir/contract.md"
+awk '/^## Managed Framework example$/ {section=1} section && /^```md$/ {copying=1; next} copying && /^```$/ {exit} copying {print}' framework/rules/task-contract.md > "$contract"
+printf '%s\n' "$contract"
+```
+
+On Windows copy the same Markdown block literally without fences using a single-quoted PowerShell here-string.
+Replace placeholders in place. Preserve headings, bullets, backticks, `governance`, `running` and `framework` exactly.
+
+1. Replace both `tasks/<task-id>.md` entries with the returned `task_file`. Keep the surrounding backticks on every path in both lists. Keep the contract out of Acceptance checks.
+2. Replace every `<changed-file>` with the same exact repository-relative path. For additional files duplicate the path entry in both lists and add corresponding checks.
+3. Fill the goal and requested change. For additional requirements pair each new ID with its own checks.
+
+Register this source once. Exit 0 completes registration. For other Task types use the child contract.
 
 ```md
 ## Task contract

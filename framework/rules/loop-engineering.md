@@ -572,10 +572,14 @@ Use the broadest matching row. This decision concerns related tests only. Always
 
 | Change since the last successful checks | Action before integration |
 | --- | --- |
-| Only unrelated documentation or independent tests, with unchanged tested inputs and dependencies | Keep the existing passing results. |
+| No changed paths, or only unrelated documentation or independent tests, with unchanged tested inputs and dependencies | Keep the existing passing results. |
 | Task code, overlapping edits or changed behavior | Review the combined change and rerun affected checks. |
 | Shared module, fixture, requirements, runner or configuration | Identify affected consumers and rerun their checks. |
 | Impact unresolved or results missing | Establish dependencies and run missing checks. Stop if impact remains unknown. |
+
+Reuse the sync review and prior passing whitespace check when tested inputs are unchanged.
+A plain `git diff --check` cannot check committed edits. Do not repeat it on a committed candidate.
+For finalize-owned validation, finalize checks candidate whitespace. If an independent comparison is required, use `git diff --check <reviewed-base-sha> <candidate-sha>`.
 
 After the affected checks pass, use one route below. For unchanged sync (`ok`) skip this table.
 Do not repeat completion, generation, deployment or PR publication to test a candidate.
