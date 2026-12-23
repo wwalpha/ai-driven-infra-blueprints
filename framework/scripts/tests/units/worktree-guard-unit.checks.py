@@ -938,16 +938,18 @@ def check_pr_remote_base(tmp_path, change):
     git_base = "b" * 40 if change == "git" else "a" * 40
     refs = {} if change == "missing" else {"refs/heads/main": git_base}
     with (
-        patch.object(pr, "gh", return_value=json.dumps({"commit": {"sha": api_base}})),
+        patch.object(pr, "gh", return_value=json.dumps({"commit": {"sha": api_base}})) as api,
         patch.object(pr, "remote_heads", return_value=refs),
     ):
         if change == "missing":
             with pytest.raises(wt.Blocked):
                 pr.remote_base(tmp_path, publication)
+            api.assert_not_called()
             with pytest.raises(wt.Blocked):
                 pr.update_refs(tmp_path, publication)
         else:
             assert pr.remote_base(tmp_path, publication) is None
+            api.assert_not_called()
             if change in {"api", "git"}:
                 with pytest.raises(wt.Blocked):
                     pr.update_refs(tmp_path, publication)
@@ -979,6 +981,7 @@ def check_pr_candidate_identity(tmp_path, change):
     state = dict(
         task_id="example",
         primary=str(tmp_path),
+        start="base",
         worktree=str(tmp_path),
         task_file="tasks/example.md",
         integrationMode="pr",
@@ -1018,12 +1021,37 @@ def check_pr_candidate_identity(tmp_path, change):
                 text=text + ("edit" if change == "task" else "")
             ),
         ) as snapshot,
-        patch.object(worktree_state, "_task_history"),
+        patch.object(worktree_state, "_task_history") as ancestry,
         patch.object(wt, "integration_task", wraps=wt.integration_task) as integration,
     ):
         if change in {"none", "base"}:
             assert pr.check_candidate(tmp_path, path, state) == (tmp_path, text)
             integration.assert_called_once()
+            # Identical object IDs share ancestry only. Every attempt still reads
+            # the checkout and Task, and a new base needs its own ancestry proof.
+            publication["baseCommit"] = "a" * 40
+            publication["candidate"] = state["tip"] = state["commit"] = "b" * 40
+            ancestry.reset_mock()
+            ancestry.return_value = publication["baseCommit"]
+            history = set()
+            with patch.object(pr, "_checkout", return_value=worktree_state.LocalCheckout(
+                tmp_path, state["tip"], frozenset()
+            )) as inspect:
+                pr.check_candidate(tmp_path, path, state, history=history)
+                pr.check_candidate(tmp_path, path, state, history=history)
+                ancestry.assert_called_once()
+                publication["baseCommit"] = "c" * 40
+                pr.check_candidate(tmp_path, path, state, history=history)
+                assert ancestry.call_count == 2 and inspect.call_count == 3
+                publication["baseCommit"] = "a" * 40
+                snapshot.return_value = SimpleNamespace(text=text + "edit")
+                with pytest.raises(wt.Blocked, match="changed"):
+                    pr.check_candidate(tmp_path, path, state, history=history)
+                snapshot.return_value = SimpleNamespace(text=text)
+                inspect.return_value = worktree_state.LocalCheckout(tmp_path, "d" * 40, frozenset())
+                with pytest.raises(wt.Blocked, match="changed"):
+                    pr.check_candidate(tmp_path, path, state, history=history)
+                assert ancestry.call_count == 3
         else:
             with pytest.raises(wt.Blocked, match="changed|another repository"):
                 pr.check_candidate(tmp_path, path, state)
@@ -1673,7 +1701,7 @@ def check_pr_intent_reconciles_without_duplicate_publication(tmp_path, failure):
         failed=False,
         pushes=0,
         creates=0,
-        saved=[],
+        saved=[copy.deepcopy(state)],
     )
     identity = {key: publication[key] for key in ("remoteUrl", "repository", "host")}
     with (

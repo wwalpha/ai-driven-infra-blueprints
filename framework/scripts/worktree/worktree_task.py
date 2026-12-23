@@ -236,7 +236,26 @@ def setup(where, task_id, *, created=None):
         lock.rmdir()
 
 
-def integration_task(target, state, *, checkout=None, local=None):
+def reload_task(root, common, task_id):
+    """Reuse the primary location only. Always reread the lifecycle under its lock."""
+    if common is None:
+        return load(root, task_id)
+    if root.resolve() != root or not root.is_dir():
+        raise Blocked("primary checkout changed during the operation")
+    if common != root / ".git":
+        current = load(root, task_id)
+        if current[:2] != (root, common):
+            raise Blocked("primary repository changed during the operation")
+        return current
+    if (
+        common.is_symlink() or not common.is_dir() or (common / "commondir").exists()
+        or not (common / "HEAD").is_file() or not (common / "objects").is_dir()
+    ):
+        raise Blocked("primary Git directory changed during the operation")
+    return load(root, task_id, resolved=(root, common))
+
+
+def integration_task(target, state, *, checkout=None, local=None, history=None):
     text = tasks.read_task_snapshot(target, state["task_file"], live=True).text
     if local is not None:
         checkout = local.checkout
@@ -245,9 +264,17 @@ def integration_task(target, state, *, checkout=None, local=None):
     elif checkout.root != target:
         raise Blocked("selected task does not match managed worktree")
     elif local is None:
-        worktree_state._task_history(
-            target, state["task_file"], state, merge_base=False, head=checkout.head
-        )
+        boundary = worktree_state.task_boundary(state)
+        pair = boundary, checkout.head
+        if history is None or pair not in history:
+            start = worktree_state._task_history(
+                target, state["task_file"], state, merge_base=False, head=checkout.head
+            )
+            # Only immutable object IDs are reusable within a single publication.
+            if history is not None and start == boundary and all(
+                re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", oid) for oid in pair
+            ):
+                history.add(pair)
     current = tasks.status(text)
     if current != "completed":
         raise Blocked(f"task must be completed for integration; current status: {current}")
@@ -826,7 +853,7 @@ def _prepare_commit(
         if pr_update:
             state.update(tip=current.head, commit=current.head, verified=True)
             save(path, state)
-            return None
+            return current
         if state.get("integrationMode") == "pr":
             latest = state.get("validation_base", state["start"])
             if latest != head:
@@ -950,7 +977,7 @@ def finalize(
         )
     publication = module("worktree/worktree_pr.py", "worktree.worktree_pr")
     with publication.publication_lock(path):
-        loaded = load(root, task_id, resolved=None if create_pr else (root, common))
+        loaded = reload_task(root, common, task_id)
         state = loaded[3]
         if state["merged"]:
             if create_pr:
@@ -960,7 +987,7 @@ def finalize(
             return _finalize(root, task_id)
         if create_pr:
             return publication.finalize(
-                root, task_id, draft=draft
+                root, task_id, draft=draft, loaded=loaded
             )
         if state.get("integrationMode") == "pr":
             raise Blocked(
@@ -1014,7 +1041,7 @@ def _finalize(where, task_id, *, loaded=None):
             if result.stdout.startswith("NEEDS_SYNC="):
                 return needs_sync(result.stdout.removeprefix("NEEDS_SYNC=").strip())
             if state.get("integrationMode") == "pr":
-                return load(root, task_id)[3]
+                return reload_task(root, common, task_id)[3]
             # The surviving launcher owns cleanup, after the registered child exits.
             return automatic_cleanup(root, task_id, publication_held=True)
         lines = tasks.section(text, "## Task contract")
@@ -1083,7 +1110,7 @@ def _finalize(where, task_id, *, loaded=None):
             raise Blocked("validated candidate or Task changed before publication")
         if pr:
             return module("worktree/worktree_pr.py", "worktree.worktree_pr").prepare(
-                root, path, state, latest, expected
+                root, path, state, latest, expected, common=common
             )
         _merge_local(root, state, expected)
         state["merged"] = expected
@@ -1103,6 +1130,7 @@ class FinalCandidate:
     scope: frozenset[tuple[str, str, str]]
     deploy_source_root: Path | None = None
     local_repository: tuple[Path, Path] | None = None
+    pr_mode: bool = False
 
 
 @dataclass(frozen=True)
@@ -1162,9 +1190,12 @@ def merge_validated_candidate(result: _ValidatedCandidate) -> dict:
     else:
         root, _, _, _ = load(candidate.root, task_id)
     with lifecycle_lock(root):
-        root, common, path, state = load(candidate.root, task_id, resolved=candidate.local_repository)
-        if candidate.local_repository and state.get("integrationMode") == "pr":
-            raise Blocked("integration mode changed during validation")
+        if candidate.local_repository:
+            root, common, path, state = reload_task(root, candidate.local_repository[1], task_id)
+            if candidate.pr_mode != (state.get("integrationMode") == "pr"):
+                raise Blocked("integration mode changed during validation")
+        else:
+            root, common, path, state = load(candidate.root, task_id)
         local = state.get("integrationMode") != "pr"
         if local:
             target = candidate.root
@@ -1192,17 +1223,13 @@ def merge_validated_candidate(result: _ValidatedCandidate) -> dict:
         if local:
             if _require_python_quality(target, candidate.candidate_head, candidate.changed_paths):
                 _check_local_merge(root, common, state, target, candidate.candidate_head, candidate.base_commit)
-        elif _without_ruff_cache(
-            target, worktree_state.working_changes(target, expected_head=candidate.candidate_head)
-        ):
-            raise Blocked("validated state changed during task completion; no merge")
         if tasks.read_task_snapshot(target, candidate.task_file, live=True).text != text:
             raise Blocked("validated state changed during task completion; no merge")
         if not local:
             if text != completed:
                 tasks.atomic_files({task_path: completed}, staging_directory=target)
             return module("worktree/worktree_pr.py", "worktree.worktree_pr").prepare(
-                root, path, state, candidate.base_commit, candidate.candidate_head
+                root, path, state, candidate.base_commit, candidate.candidate_head, common=common
             )
         _merge_local(root, state, candidate.candidate_head)
         state["merged"] = candidate.candidate_head

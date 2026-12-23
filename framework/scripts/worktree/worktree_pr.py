@@ -70,10 +70,10 @@ def publication_lock(path):
 
 def select(where, task_id):
     """Select explicit PR mode before Task validation without publishing."""
-    root, _, path, _ = wt.load(where, task_id)
+    root, common, path, _ = wt.load(where, task_id)
     with publication_lock(path), wt.lifecycle_lock(root):
-        root, _, path, state = wt.load(root, task_id)
-        target = wt.task_worktree(root, state)
+        root, common, path, state = wt.reload_task(root, common, task_id)
+        target = wt.worktree_state.local_checkout(root, common, state, setup=True).root
         text = tasks.read_task_snapshot(target, state["task_file"], live=True).text
         if (
             state["merged"]
@@ -89,10 +89,10 @@ def select(where, task_id):
         return state
 
 
-def finalize(where, task_id, *, draft=False):
-    root, _, path, state = wt.load(where, task_id)
+def finalize(where, task_id, *, draft=False, loaded=None):
+    root, common, path, state = loaded or wt.load(where, task_id)
     with wt.lifecycle_lock(root):
-        root, _, path, state = wt.load(root, task_id)
+        root, common, path, state = wt.reload_task(root, common, task_id)
         if state["merged"]:
             raise wt.Blocked("PR publication requires an ordinary unmerged task")
         if (
@@ -107,10 +107,10 @@ def finalize(where, task_id, *, draft=False):
         state["integrationMode"] = "pr"
         wt.save(path, state)
     if not state.get("prPublication"):
-        state = wt._finalize(root, task_id)
+        state = wt._finalize(root, task_id, loaded=(root, common, path, state))
         if state.get("status") == "needs_sync":
             return state
-    return publish(root, path, state)
+    return publish(root, path, state, common=common)
 
 
 def _checkout(root, state, common=None):
@@ -119,9 +119,9 @@ def _checkout(root, state, common=None):
     return wt.worktree_state.local_checkout(root, common, state)
 
 
-def prepare(root, path, state, base_commit, candidate):
+def prepare(root, path, state, base_commit, candidate, *, common=None):
     """Called only at the existing validated integration exit, under lifecycle_lock."""
-    checkout = _checkout(root, state)
+    checkout = _checkout(root, state, common)
     target = checkout.root
     text = wt.integration_task(target, state, checkout=checkout)
     if not wt.paths(target, "diff", "--name-only", "-z", base_commit, candidate):
@@ -148,8 +148,11 @@ def prepare(root, path, state, base_commit, candidate):
     return state
 
 
-def check_candidate(root, path, state):
-    current = wt.worktree_state.load_candidate(root, state)
+def check_candidate(root, path, state, *, common=None, history=None):
+    current = (
+        wt.reload_task(root, common, state["task_id"])
+        if common is not None else wt.worktree_state.load_candidate(root, state)
+    )
     if current[2] != path or current[3] != state:
         raise wt.Blocked(
             "PR candidate, Task, lifecycle or local base changed; review required"
@@ -157,7 +160,7 @@ def check_candidate(root, path, state):
     publication = state["prPublication"]
     checkout = _checkout(root, state, current[1])
     target = checkout.root
-    text = wt.integration_task(target, state, checkout=checkout)
+    text = wt.integration_task(target, state, checkout=checkout, history=history)
     if (
         state.get("integrationMode") != "pr"
         or state["merged"]
@@ -176,14 +179,16 @@ def check_candidate(root, path, state):
     return target, text
 
 
-def record(root, path, state, *, finish_update=False, progress_only=False, **values):
+def record(
+    root, path, state, *, common=None, history=None, finish_update=False, progress_only=False, **values
+):
     with wt.lifecycle_lock(root):
         if progress_only:
-            current = wt.load(root, state["task_id"])
+            current = wt.reload_task(root, common, state["task_id"])
             if current[2] != path or current[3] != state:
                 raise wt.Blocked("PR lifecycle changed; retain worktree for review")
         else:
-            check_candidate(root, path, state)
+            check_candidate(root, path, state, common=common, history=history)
         state["prPublication"].update(values)
         if finish_update:
             state["prPublication"].pop("previousCandidate", None)
@@ -319,21 +324,9 @@ def remote_heads(target, publication):
 
 
 def remote_base(target, publication):
-    branch = quote(publication["base"], safe="")
-    result = json.loads(
-        gh(
-            target,
-            publication["host"],
-            "api",
-            "--hostname",
-            publication["host"],
-            f"repos/{publication['repository']}/branches/{branch}",
-        )
-    )
-    if not re.fullmatch(r"[0-9a-f]{40,64}", result["commit"]["sha"]):
-        raise wt.Blocked("GitHub base reference is invalid")
+    """Publication permits an advancing base. Only sync needs cross-provider equality."""
     refs = remote_heads(target, publication)
-    if not refs.get(f"refs/heads/{publication['base']}"):
+    if not re.fullmatch(r"[0-9a-f]{40,64}", refs.get("refs/heads/" + publication["base"], "")):
         raise wt.Blocked("remote base branch does not exist")
     return refs.get(f"refs/heads/{publication['head']}")
 
@@ -446,14 +439,16 @@ def push_candidate(target, publication):
             ) from None
 
 
-def publish(root, path, state):
+def publish(root, path, state, *, common=None):
+    history = set()
     with wt.lifecycle_lock(root):
-        target, text = check_candidate(root, path, state)
+        target, text = check_candidate(root, path, state, common=common, history=history)
     publication = state["prPublication"]
     identity = remote_identity(target)
     if any(publication.get(key, value) != value for key, value in identity.items()):
         raise wt.Blocked("recorded PR repository/remote changed; review required")
-    record(root, path, state, **identity)
+    if any(key not in publication for key in identity):
+        record(root, path, state, common=common, progress_only=True, **identity)
     head = remote_base(target, publication)
     previous = publication.get("previousCandidate")
     if head is not None and (
@@ -463,12 +458,13 @@ def publish(root, path, state):
         raise wt.Blocked("remote branch collision; no push performed")
     if head is None and publication.get("status") in {"PUSHED", "OPEN"}:
         raise wt.Blocked("published remote branch disappeared; review required")
-    pr = existing_pr(target, publication, heads={publication["candidate"], previous})
+    pr = existing_pr(target, publication, heads={head} if head else {publication["candidate"]})
     if pr and not publication.get("pushIntent"):
         raise wt.Blocked("unknown PR for this head; review required")
     if pr and head is None:
         raise wt.Blocked("PR branch disappeared; review required")
-    if head is None or previous and head == previous:
+    pushing = head is None or head == previous
+    if pushing:
         # Recheck remote/local boundaries before the single non-force ref push.
         if remote_base(target, publication) != previous:
             raise wt.Blocked("remote branch changed before push; review required")
@@ -481,31 +477,27 @@ def publish(root, path, state):
         except wt._PythonQualityFailure:
             if not publication.get("pushIntent"):
                 with wt.lifecycle_lock(root):
-                    check_candidate(root, path, state)
+                    check_candidate(root, path, state, common=common, history=history)
                     del state["prPublication"]
                     wt.save(path, state)
             raise
-        record(root, path, state, pushIntent=True)
-        with wt.lifecycle_lock(root):
-            check_candidate(root, path, state)
+        # The intent write and the last local check share one lock. Network I/O never does.
+        record(root, path, state, common=common, history=history, pushIntent=True)
         push_candidate(target, publication)
 
+    # Persist confirmed progress before any subsequent GitHub lookup can fail.
     if remote_base(target, publication) != publication["candidate"]:
         raise wt.Blocked("remote head differs after push; retain candidate")
-    record(
-        root,
-        path,
-        state,
-        progress_only=True,
-        status="OPEN" if publication["status"] == "OPEN" else "PUSHED",
-    )
-    pr = existing_pr(target, publication)
-    if pr is None:
+    if publication["status"] not in {"OPEN", "PUSHED"}:
+        record(root, path, state, common=common, progress_only=True, status="PUSHED")
+    if pushing:
+        pr = existing_pr(target, publication)
+    creating = pr is None
+    if creating:
         if publication.get("createIntent"):
             raise wt.Blocked(
                 "previous PR creation outcome is unconfirmed; retain intent for Human review"
             )
-        record(root, path, state, createIntent=True)
         with tempfile.TemporaryDirectory(prefix="blueprint-pr-") as directory:
             body = Path(directory) / "body.md"
             body.write_text(
@@ -518,11 +510,9 @@ def publish(root, path, state):
                 + "\n\nRequired Task validation completed before publication.\n",
                 encoding="utf-8",
             )
-            # No shared lifecycle lock is held across gh or Git network calls.
-            if remote_base(target, publication) != publication["candidate"]:
+            if pushing and remote_base(target, publication) != publication["candidate"]:
                 raise wt.Blocked("remote head changed before PR creation")
-            with wt.lifecycle_lock(root):
-                check_candidate(root, path, state)
+            record(root, path, state, common=common, history=history, createIntent=True)
             gh(
                 target,
                 publication["host"],
@@ -545,12 +535,14 @@ def publish(root, path, state):
             raise wt.Blocked(
                 "PR creation outcome unconfirmed; retain intent for Human review"
             )
-    if remote_base(target, publication) != publication["candidate"]:
+    if (pushing or creating) and remote_base(target, publication) != publication["candidate"]:
         raise wt.Blocked("remote changed during PR publication; retain worktree")
     record(
         root,
         path,
         state,
+        common=common,
+        history=history,
         finish_update=bool(previous),
         status="OPEN",
         url=pr["url"],
@@ -686,7 +678,7 @@ def validate_update(where, task_id):
         ):
             raise wt.Blocked("integration snapshot changed during validation")
     with wt.lifecycle_lock(root):
-        current = wt.load(root, task_id)
+        current = wt.reload_task(root, common, task_id)
         if current[3] != state:
             raise wt.Blocked("PR update intent changed during validation")
         _, current_text = update_snapshot(root, state, common=current[1])
@@ -705,9 +697,9 @@ def validate_update(where, task_id):
 
 def sync_base(where, task_id, expected_base):
     """Merge the current remote base into a published candidate without pushing it."""
-    root, _, path, state = wt.load(where, task_id)
+    root, common, path, state = wt.load(where, task_id)
     with publication_lock(path):
-        root, _, path, state = wt.load(root, task_id)
+        root, common, path, state = wt.reload_task(root, common, task_id)
         publication = state.get("prPublication", {})
         if (
             state.get("integrationMode") != "pr"
@@ -728,7 +720,7 @@ def sync_base(where, task_id, expected_base):
                 "remote HEAD differs from the published HEAD; reconcile first"
             )
         existing_pr(root, publication, heads={previous})
-        target = wt.task_worktree(root, state)
+        target = wt.worktree_state.local_checkout(root, common, state, setup=True).root
         wt.git(
             target,
             "-c",
@@ -748,7 +740,7 @@ def sync_base(where, task_id, expected_base):
             raise wt.NeedsSync(current_base)
         baseline = (intent or {}).get("baselineBase", publication["baseCommit"])
         with wt.lifecycle_lock(root):
-            current = wt.load(root, task_id)
+            current = wt.reload_task(root, common, task_id)
             if current[3] != state:
                 raise wt.Blocked("PR lifecycle changed before base sync")
             checkout = _checkout(root, state, current[1])
@@ -787,8 +779,7 @@ def sync_base(where, task_id, expected_base):
                 if checkout.head != state["tip"]:
                     raise wt.Blocked("unexpected PR candidate commits; review required")
                 local = wt.local_changes(root, current[1], state, checkout=checkout)
-                wt._prepare_commit(root, path, state, target, pr_update=True, local=local)
-                checkout = _checkout(root, state, current[1])
+                checkout = wt._prepare_commit(root, path, state, target, pr_update=True, local=local)
             head = checkout.head
             if (
                 (head != state["tip"] and (not sync or sync["head"] != state["tip"]))
@@ -838,7 +829,7 @@ def sync_base(where, task_id, expected_base):
             if (
                 sync["base"] != base
                 or sync["taskHash"] != hashlib.sha256(text.encode("utf-8")).hexdigest()
-                or wt.changed_paths(target)
+                or wt.worktree_state.working_changes(target, expected_head=head)
             ):
                 raise wt.Blocked("remote base sync intent changed; review required")
             if head == sync["head"]:
@@ -903,9 +894,9 @@ def sync_base(where, task_id, expected_base):
 
 
 def update(where, task_id):
-    root, _, path, state = wt.load(where, task_id)
+    root, common, path, state = wt.load(where, task_id)
     with publication_lock(path):
-        root, _, path, state = wt.load(root, task_id)
+        root, common, path, state = wt.reload_task(root, common, task_id)
         publication = state.get("prPublication", {})
         if (
             state.get("integrationMode") != "pr"
@@ -957,7 +948,7 @@ def update(where, task_id):
                 ):
                     raise wt.Blocked("published candidate lacks validated push intent")
                 with wt.lifecycle_lock(root):
-                    if wt.load(root, task_id)[3] != state:
+                    if wt.reload_task(root, common, task_id)[3] != state:
                         raise wt.Blocked("PR lifecycle changed after push")
                     publication.update(
                         candidate=head,
@@ -977,28 +968,24 @@ def update(where, task_id):
                 raise wt.Blocked(
                     "remote HEAD differs from the published HEAD; no update"
                 )
+        reuse_validation = bool(intent and intent["status"] == "VALIDATED")
+        if not intent or intent["status"] in {"PREPARING", "PREPARED"}:
             with wt.lifecycle_lock(root):
-                current = wt.load(root, task_id)
-                if current[3] != state:
-                    raise wt.Blocked("PR lifecycle changed before update")
-                checkout = _checkout(root, state, current[1])
-                if checkout.head == publication["candidate"] and not checkout.changes:
-                    raise wt.Blocked("PR update requires a new descendant candidate")
-                if path.with_suffix(".setup-lock").exists():
-                    raise wt.Blocked(
-                        "PR update requires ready setup and successful new validation"
-                    )
-                intent = state["prUpdate"] = dict(
-                    previousCandidate=publication["candidate"], status="PREPARING"
-                )
-                wt.save(path, state)
-        reuse_validation = intent["status"] == "VALIDATED"
-        if intent["status"] in {"PREPARING", "PREPARED"}:
-            with wt.lifecycle_lock(root):
-                current = wt.load(root, task_id)
+                current = wt.reload_task(root, common, task_id)
                 if current[3] != state:
                     raise wt.Blocked("PR update lifecycle changed before preparation")
                 checkout = _checkout(root, state, current[1])
+                if not intent:
+                    if checkout.head == publication["candidate"] and not checkout.changes:
+                        raise wt.Blocked("PR update requires a new descendant candidate")
+                    if path.with_suffix(".setup-lock").exists():
+                        raise wt.Blocked(
+                            "PR update requires ready setup and successful new validation"
+                        )
+                    intent = state["prUpdate"] = dict(
+                        previousCandidate=publication["candidate"], status="PREPARING"
+                    )
+                    wt.save(path, state)
                 target = checkout.root
                 text = tasks.read_task_snapshot(
                     target, state["task_file"], live=True
@@ -1031,7 +1018,6 @@ def update(where, task_id):
                 for key in ("baseCommit", "integrationTree"):
                     intent.pop(key, None)
                 wt.save(path, state)
-            target = wt.task_worktree(root, state)
             interpreter, environment = wt.python_env.runtime(target)
             result = subprocess.run(
                 [
@@ -1063,10 +1049,10 @@ def update(where, task_id):
                             error.diagnostics = details
                         break
                 raise error
-            state = wt.load(root, task_id)[3]
+            state = wt.reload_task(root, common, task_id)[3]
             publication = state["prPublication"]
             intent = state["prUpdate"]
-        target, text = update_snapshot(root, state)
+        target, text = update_snapshot(root, state, common=common)
         if reuse_validation and hashlib.sha256(text.encode("utf-8")).hexdigest() != intent["taskHash"]:
             raise wt.Blocked("validated Task changed; validation cannot be reused")
         if (
@@ -1092,16 +1078,16 @@ def update(where, task_id):
             except wt._PythonQualityFailure:
                 if not intent.get("pushIntent"):
                     with wt.lifecycle_lock(root):
-                        if wt.load(root, task_id)[3] == state:
-                            _, current = update_snapshot(root, state)
+                        if wt.reload_task(root, common, task_id)[3] == state:
+                            _, current = update_snapshot(root, state, common=common)
                             if current == text:
                                 intent.update(status="PREPARED", validation="PENDING")
                                 wt.save(path, state)
                 raise
             with wt.lifecycle_lock(root):
-                if wt.load(root, task_id)[3] != state:
+                if wt.reload_task(root, common, task_id)[3] != state:
                     raise wt.Blocked("PR lifecycle changed before push")
-                _, current = update_snapshot(root, state)
+                _, current = update_snapshot(root, state, common=common)
                 if (
                     hashlib.sha256(current.encode("utf-8")).hexdigest()
                     != intent["taskHash"]
@@ -1124,7 +1110,7 @@ def update(where, task_id):
             raise wt.Blocked("remote HEAD differs after push; retain intent")
         pr = existing_pr(target, publication, heads={intent["candidate"]})
         with wt.lifecycle_lock(root):
-            if wt.load(root, task_id)[3] != state:
+            if wt.reload_task(root, common, task_id)[3] != state:
                 raise wt.Blocked("PR lifecycle changed after push")
             publication.update(
                 candidate=head,
@@ -1139,9 +1125,9 @@ def update(where, task_id):
 
 
 def operate(where, task_id, action, *, method="merge"):
-    root, _, path, state = wt.load(where, task_id)
+    root, common, path, state = wt.load(where, task_id)
     with publication_lock(path):
-        root, _, path, state = wt.load(root, task_id)
+        root, common, path, state = wt.reload_task(root, common, task_id)
         publication = state.get("prPublication", {})
         if state.get("integrationMode") != "pr" or not publication.get("number"):
             raise wt.Blocked("PR operation requires this Task's published PR")
@@ -1155,7 +1141,7 @@ def operate(where, task_id, action, *, method="merge"):
         if action != "pr-status" and pr["state"] == "OPEN":
             if action == "pr-merge":
                 with wt.lifecycle_lock(root):
-                    if wt.load(root, task_id)[3] != state:
+                    if wt.reload_task(root, common, task_id)[3] != state:
                         raise wt.Blocked("PR lifecycle changed before merge")
                     publication["mergeIntent"] = True
                     wt.save(path, state)
@@ -1194,7 +1180,7 @@ def operate(where, task_id, action, *, method="merge"):
                 )
             pr = existing_pr(root, publication, states=("OPEN", "CLOSED", "MERGED"))
         with wt.lifecycle_lock(root):
-            if wt.load(root, task_id)[3] != state:
+            if wt.reload_task(root, common, task_id)[3] != state:
                 raise wt.Blocked("PR lifecycle changed during GitHub operation")
             publication.update(
                 status=pr["state"],
