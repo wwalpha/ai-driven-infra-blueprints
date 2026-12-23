@@ -10,9 +10,13 @@ selected-row consumption checks, including intentional aggregation and hidden ro
 - Follow [Credentials and account](project-configuration.md#credentials-and-account) for account/profile/target selection.
 
 
+For requested display work follow the relevant sections in [table and link rules](detailed-design-tables.md).
+The [resource-detail index](detailed-design-tables.md#resource-detail-table) selects the applicable [resource-specific rules](detailed-design-resources.md#resource-specific-detail-rules).
+Keep the original scope and read the linked section whenever the workflow names a heading below.
+
 ## Authoritative sources and update order
 
-[Model authority](model-information.md#model-authority) and [Properties-first updates and display generation](model-information.md#properties-first-updates-and-display-generation) are authoritative.
+[Model authority](model-information.md#model-authority) and [Properties-first updates and display generation](model-display.md#properties-first-updates-and-display-generation) are authoritative.
 
 ## Task boundary
 
@@ -99,287 +103,91 @@ Generic validators determine service ownership from the authoritative Model.
 
 ## Markdown structure
 
-Saved Markdown consists, in principle, only of H1 titles, `## リソース一覧`, `## リソース詳細`, explicit anchors per resource, resource headings, and resource-detail tables. Security Groups use the attribute-aggregating listings and horizontal rules tables with Direction described below. Resources with policy JSON also have collapsed JSON, Statement tables, or configuration tables generated as described below. Only when tables cannot represent the content may minimal necessary implementation notes be added.
-
-- Descriptive text, including titles, headings, implementation notes, and `Description`, must be written in Japanese. Values whose meanings change if translated, such as formal AWS service/resource/property names, logical IDs, code, and JSON keys, may remain in the original language.
-- Place exactly 1 `## リソース詳細` after listings and before the first resource anchor. Place all resource details in this section; separate listings and details at the same H2 level.
-- Independently displayed catalog-backed resource headings under the detail section use `### <catalog-resource-type>: <resource-name>`. Only when applying the following type-name displays, use `### <catalog-resource-type>` without `: <resource-name>`. Policy-table headings are H4 under resources; do not use headings at or above resource levels for implementation notes either. Resources merged into parents follow common display contracts described below.
-- Only `S3.Bucket` uses `### S3.Bucket: <BucketName>`; heading identifiers must exactly match `S3.Bucket.BucketName` values in the same table.
-- For all services, heading `<resource-name>` uses confirmed name properties (`Name`, `BucketName`, `RoleName`, `Scheduler.Schedule.Name`, etc.) or selected `Name` tag values from the same detail table. Do not display internal logical IDs in headings, listing ResourceNames, or reference-link display text. For types without catalog name properties, if neither selected Name tags nor existing confirmed display names exist and exactly 1 independent resource of that type exists in the same service file, use resource types as display names in headings, listings, and ordinary reference links. Do not ask for additional display names; retain saved anchors. Multiple resources of the same type require human-confirmed distinguishable display names; stop if missing. Retain existing confirmed display names/logical IDs. Do not apply this rule to omitted CREATE name properties or missing mandatory Name tags. IMPORT absence of Name tags follows the above exceptions. Do not substitute generated IDs or `PENDING_DEPLOY` for resource names.
-- If `KMS.Key` has owning Aliases, use names removing only the leading `alias/` from `KMS.Alias.AliasName` for ResourceNames, detail headings, and ordinary Key reference links, and retain saved Key anchors. For example, display `alias/venus-dev-log-cde` as `venus-dev-log-cde`. With multiple aliases, use human-confirmed `display.resource.*.label` matching one of their names; if missing/mismatched, stop without selecting the first alias. Apply existing display rules to Keys without designed Aliases. Do not change formal AliasName values, Alias own anchors/reference displays, KeyId, or internal logical IDs through this display conversion.
-- Retain internal logical IDs in standalone `<!-- resource-logical-id: <logical-id> -->` lines immediately before explicit anchors. Markers may be omitted if headings and IDs are the same confirmed resource name. Type-name displays require markers; do not infer logical IDs from resource types. Do not display markers on-screen; use them only for model logicalId and IaC identification.
-- For types without name properties, permit human-confirmed `display.resource.<番号>.label` as display names even if identical to internal logical IDs. Match corresponding authoritative model `desired.resource.<番号>.resourceType`, `logicalId`, and explicit labels against detail headings, applying only to matching resources. Reject reuse of internal IDs due to missing labels. Hidden logical ID markers remain mandatory in this case; anchors retain their saved values, retaining desired logical reference/observed current identifier separation. Do not use this to substitute CREATE name properties/mandatory Name tags or add catalog properties/Name tags. For IMPORT absence of Name tags, display labels alone may be used.
-- If `.Name` exists for `EC2.VPC`, `EC2.Subnet`, `EC2.RouteTable`, or `EC2.FlowLog`, resource names must exactly match `.Name` values in the same table. For IMPORT absence, use the above display rules.
-- For IMPORT with an unselected, provider-optional name property, use a confirmed display label from the same authoritative resourceType/logicalId. A selected formal name takes precedence; empty, unconfirmed or schema-invalid selected names cannot fall back to labels. Missing provider-required properties, IAM RoleName, CodeBuild Name and CREATE name requirements remain errors. Omitted optional names do not enable type-only display. Labels never create AWS names, tags, IDs or ARNs; preserve saved anchors and hidden authoritative logicalIds.
-- Do not specify `Environment`, `AWS account ID`, `AWS region`, `Purpose`, or `Deployment state` as file metadata. Reference relevant authoritative sources in `project.json`, `docs/system-overview.md`, active tasks, and authoritative Model source inputs. Only S3 Bucket placement regions display per-bucket confirmed values in the design-only `S3.Bucket.Region` rows described below.
-- Do not create `Design decisions`, `Out of scope`, `Generated values`, or synonymous Japanese sections.
-- Write confirmed design values in corresponding resource/component tables.
-- Write out-of-scope matters only in active tasks or chat completion reports.
+Read [Markdown structure](detailed-design-tables.md#markdown-structure).
 
 ## Resource overview
 
-Each detailed design file places exactly 1 `## リソース一覧` immediately after service metadata. The listing extends until immediately before the next `## リソース詳細`, excluding resource anchors, detail tables, and policy tables.
-
-- Within listings, place one `### <catalog-resource-type>` and table per catalog resource type with detail blocks. Do not create independent listings for grouped child resource types.
-- Use 3-column `No. | ResourceName | Comment` tables, displaying 1 resource per row. `No.` is sequential from 1 within each resource-type table. Display corresponding detail-heading identifiers in `ResourceName` as same-file links; briefly describe resource functions, purposes, and roles in Japanese in `Comment`. If multiple resources of a type exist, distinguish each row's purpose. Do not use sentences merely repeating resource types or ResourceNames as Comments, such as `セキュリティグループ（VULNERABILITYSCANCDESECURITYGROUP01）の設定`. Verify Security Group purposes from detailed GroupDescription, communication rules, and consumers; do not infer if unknown. List all detail blocks without duplicates.
-- Do not display configuration values, generated IDs, or policy links in listings; retain them in corresponding resource detail blocks. Listings are human-readable guides: generate ResourceName from model name rows, confirmed display labels, or the above type-name display rules, and Comment from `display.resource.*.comment`. Do not duplicate generated tables themselves in models.
-
-S3 example: [S3 resource listing example](detailed-design-samples.md#resource-overview)
+Read [Resource overview](detailed-design-tables.md#resource-overview).
 
 ## Resource-detail table
 
-Resource-detail tables, except Security Group rules tables described below, use sample headers and alignment rows exactly.
-
-[Resource-detail table header example](detailed-design-samples.md#resource-detail-table)
-
-For resource-detail work, also read the applicable headings in [Resource-specific detail rules](#resource-specific-detail-rules). Select every affected resource, property, parent, child and reference target, including across services. If applicability is uncertain, read all potentially applicable headings. Mapping `display.name` is the sole source of special property aliases, including Athena WorkGroup, QuickSight DataSource and CloudTrail EventSelectors; retain formal Model properties and apply common array numbering.
-
-| Resource or property | Required additional heading |
-| --- | --- |
-| Config recorder, Kinesis Firehose or their IAM Role references | [Role and delivery references](#role-and-delivery-references) |
-| CodeCommit repository | [CodeCommit](#codecommit) |
-| CodePipeline pipeline | [CodePipeline](#codepipeline) |
-| Glue job arguments | [Glue](#glue) |
-| CodeBuild project | [CodeBuild](#codebuild) |
-| Any subnet list property, including CodeBuild and Secrets Manager | [Subnet lists](#subnet-lists) |
-| GuardDuty detector | [GuardDuty](#guardduty) |
-| CloudTrail event selectors | [CloudTrail](#cloudtrail) |
-| Events rule | [Events](#events) |
-| S3 bucket or bucket policy | [S3](#s3) |
-
-- Number rows sequentially from 1 in each table.
-- Display arrays using 1-based `[N]` in all services' configuration tables. Include `[1]` even for single elements; continue multiple elements with `[2]`, `[3]`, and onward. Fields in the same object element use the same number; reappearance of a direct field starts the next element. Number each nesting level, such as `LifecycleConfiguration.Rules[1].Transitions[1].StorageClass`, resetting child numbers to 1 when parent elements change. Retain selected items, element order, values, and comments; do not sort across elements by property.
-- Items retaining schema array types as JSON arrays also display one element per row. For example, display `SecurityGroupIds=["sg-a","sg-b"]` as `SecurityGroupIds[1]` and `SecurityGroupIds[2]`. Empty arrays have no elements; display containers and `[]` values without numbers. Validate the saved display against the projection generated from the authoritative Model, then use its original properties, values and comments for semantic checks. Keep correspondence only in memory; do not embed array restoration metadata or save display numbers in models.
-- For array levels omitted by display aliases, number ancestors remaining in displays. For example, display `BucketEncryption.BucketKeyEnabled` as `BucketEncryption[1].BucketKeyEnabled` and `EventSelectors.IncludeManagementEvents` as `EventSelectors[1].IncludeManagementEvents`. Also number existing abbreviated names and per-key displays, displaying `Environment.Variables[1].<Name>`, `Features[1].<Name>`, etc. Display selected tags as one row per tag, with a property such as `Tags.JobName` and only the tag value in the Value column. Retain the EC2 Instance and VPCEndpoint `Name | value` display. Retain Security Group horizontal-rule and JSON-derived policy-table formats.
-- In Property columns, omit owning resource-heading `<catalog-resource-type>.`. Apply the same rule to type-name-only headings. For example, display `CodeBuild.Project.Artifacts.Type` as `Artifacts.Type`. For model/catalog matching, supplement heading resource types to restore formal properties. Rows of other resource types merged into the same table retain formal properties to distinguish membership unless [Related resource display](#related-resource-display) specifies a shorter prefix. Reject heading-identical resource-type prefixes remaining in Property columns in local validation.
-- `framework/materials/aws/<service>_<resource>.properties` row order is authoritative for property display order in resource configuration tables. API resources use `framework/materials/api/*.properties` row order. Skip unselected/hidden items; do not separately move names or generated IDs to the beginning. Change display order by moving properties rows and updating checksums in catalog-maintenance tasks. Do not enforce alphabetical order or introduce separate display-order lists. `framework/mappings/aws/<service>.yaml display.name` is authoritative for special-display-to-formal-property mappings.
-- As exceptions, retain existing first-row design-only .Name for VPC/Subnet/RouteTable/Flow Log and first/second-row BucketName/design-only Region for S3.Bucket. Do not change mandatory Name tags, single-row displays, or heading/anchor equality, or add design-only properties to catalogs.
-- Generation arranges ordinary properties in catalog order without changing authoritative model row numbers/saved order. Matching maps formal property occurrence order to original model row numbers and validates values/comments/observed. Grouped children retain their configuration membership. Determine array element membership and numbering from the source before applying catalog field order within each element. Keep element order at every nesting level. Retain parent-child membership, identity markers, and IAM PolicyName/PolicyDocument mappings. Retain existing Security Group horizontal listing/rule tables and JSON-generated policy-table formats.
-- Prohibit `PENDING_DEPLOY` for CIDR items such as `CidrBlock`, `DestinationCidrBlock`, and `CidrIp` in both detail tables and resource listings. Display confirmed CIDRs even before deployment; ask humans if unconfirmed. Apply the same to reference-link display values and within arrays; do not exempt CIDRs designated as identifier outputs in catalogs. Retain PENDING_DEPLOY allowance for generated IDs such as `VpcId`.
-- Multiple resource headings and tables may share 1 file.
-- `framework/rules/resource-layout.json` is authoritative for independent resource-detail table displays and merging into parents. Do not infer splitting/merging of unregistered types; stop as a blocker requiring framework maintenance. Resource listing display units follow Resource overview.
-- `framework/materials/aws/*.properties` and `framework/materials/api/*.properties` are selection lists of design items permitted in resource-detail tables. `Property` uses spelling without resource-type prefixes, or spelling without prefixes from display names registered in `framework/mappings/aws/<service>.yaml display.name`. Only `EC2.VPC.Name`, `EC2.Subnet.Name`, `EC2.RouteTable.Name`, `EC2.FlowLog.Name`, and `S3.Bucket.Region` are design-only exceptions.
-- CloudFormation provider schemas in `framework/materials/cloudformation-schema/ap-northeast-1/` are authoritative for existence, types, `enum`, `pattern`, lengths, ranges, and `required` of CFn-derived selections. Apply `framework/rules/aws-resource-naming.md` patterns to CREATE design-only `.Name`; `S3.Bucket.Region` is a non-empty lower-kebab-case AWS region ID.
-- Supplement character constraints absent from fixed schemas in existing literal validation. Match entire values of `IAM.Role.Description` against [official CreateRole pattern](https://docs.aws.amazon.com/IAM/latest/APIReference/API_CreateRole.html) (`[\u0009\u000A\u000D\u0020-\u007E\u00A1-\u00FF]*`), and `EC2.SecurityGroup.GroupDescription` against [official CreateSecurityGroup allowed characters](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_CreateSecurityGroup.html) (alphanumeric characters, ASCII spaces, `._-:/()#,@[]+=&;{}!$*`). Do not unify constraints; report files, resources, properties, and violation reasons. Do not apply to display Comments or automatically translate/replace invalid formal property values.
-- Do not create non-catalog rows other than the above 5 design-only property types. Generated current identifiers also use the `IDENTIFIER_OUTPUT` catalog properties described below. Place derived documentation fields or implementation information in minimal necessary notes outside tables.
-- Do not list all catalog fields; include only selected required design fields.
-- Do not put IaC template paths into tables as AWS resource properties. Write implementation notes in prose sections outside tables.
-- Omit rows themselves for unused optional properties. However, do not omit `EC2.VPC.Name`, `EC2.Subnet.Name`, `EC2.RouteTable.Name`, `EC2.FlowLog.Name`, S3 Bucket `S3.Bucket.Region`, or mandatory `EC2.VPCEndpoint`/`EC2.Instance` Name tag `Tags[].Key`/`Tags[].Value` for CREATE. IMPORT absence of Name tags may be omitted, but S3.Bucket.Region is required for both modes. Do not create explanatory non-schema properties beyond these or write sentinel values such as `not-used`, `none`, or `UNSET`.
-- Do not omit root properties specified in schema `required` and present in properties selection lists.
-- Properties missing mandatory items may be retained as design inputs, but do not generate detailed-design Markdown/JSON artifacts, including temporary files. Directly validate authoritative properties; report resources/properties with missing rows, empty or unconfirmed values. Retain existing generated outputs; do not infer or automatically fill values. Proceed to generation only for services with all mandatory items; do not treat tasks with remaining shortages as completed.
-
-`Description` briefly describes in Japanese what the row's `Property` configures, identifies, or controls. Omit repetitions of target resource names evident from headings/`Property`; write only attribute meanings. However, retain names distinguishing referenced resources or communication sources/destinations. For grouped-resource rows too, judge against the resource owning that row's `Property`. Do not write the following.
-
-- Decision states such as `確定済み設計値`, `選択済み`, or `承認済み`
-- Decision makers such as `人間が選択した` or `human-selected`
-- Descriptions consisting only of classifications such as `共通タグ` or `リソース固有タグ`
-- Design value sources, decision processes, update evidence, or verification results
-- Descriptions merely rephrasing `Value` without meaning
-
-For example, write `使用するIPv4アドレス範囲` for VPC CIDRs, `埋め込む権限ポリシーの名前` for inline policy names, and `所属するプロジェクトを識別するタグのキー` for project tag keys. Write `一意に識別するID` for `EC2.Subnet.SubnetId` and `配置するAvailability Zone` for `EC2.Subnet.AvailabilityZone`. Retain names for references, such as `所属するVPCのID` for `EC2.Subnet.VpcId` and `通信元として許可するSecurity GroupのID` for `SourceSecurityGroupId`. Do not save update rationale or verification results in detailed designs; follow existing rules for observed values or completion reports.
-
+Read [Resource-detail table](detailed-design-tables.md#resource-detail-table).
 
 ## Resource-specific detail rules
 
-Read the headings selected by the Resource-detail table index in addition to the common rules.
+Read [Resource-specific detail rules](detailed-design-resources.md#resource-specific-detail-rules).
 
 ### Role and delivery references
 
-- Display `Config.ConfigurationRecorder.RoleARN` as display-only alias `RoleName`; Value is a same-target `IAM.Role` link displaying only referenced `RoleName`. Do not display ARNs, role paths, or CFn import expressions. Retain formal `Config.ConfigurationRecorder.RoleARN` in models.
-- `KinesisFirehose.DeliveryStream.DeliveryStreamEncryptionConfigurationInput.KeyARN` is a link to the actual same-target `KMS.Key`, displaying its `KeyId` (`PENDING_DEPLOY` if uncreated). `S3DestinationConfiguration.BucketARN` links to actual `S3.Bucket`, displaying `BucketName`; `S3DestinationConfiguration.RoleARN` links to actual `IAM.Role`, displaying `RoleName`. Do not substitute KMS Aliases, other resource types, ARN literals, Export names, or CFn import expressions. Follow actual resources from provided template Output/Exports or reference expressions; stop without inferring if referenced resources are undesigned, unknown, or have multiple candidates.
-- For the above IAM Role references, if role names start with `AWSService` (example: `AWSServiceRoleForConfig`), permit role-name literals without requiring same-target `iam.md` links or IAM Role designs. Do not display ARNs or role paths in these Markdown rows or save derived ARNs/role paths in Model authority; retain role names as-is in formal model ARN property desired values. Ordinary IAM Role references require links.
+Read [Role and delivery references](detailed-design-resources.md#role-and-delivery-references).
 
 ### CodeCommit
 
-- Do not display `CodeCommit.Repository.RepositoryId`. Retain the catalog, but exclude it from mandatory identifier output displays and model generation; use confirmed `RepositoryName` and resource anchors for references.
+Read [CodeCommit](detailed-design-resources.md#codecommit).
 
 ### CodePipeline
 
-- Display every `CodePipeline.Pipeline.Stages[]` row as `Stages[N].<Property>`, with `N` sequential from 1 within pipelines. Group same-stage rows; display even a single same-stage action as `Stages[N].Actions[1].<Property>`, or all multiple actions as `Stages[N].Actions[M].<Property>`. `M` is sequential from 1 per stage; group same-action rows. Retain stage/action order and catalog order within each element; prohibit `Stages[]`/`Actions[]`, gaps, duplicates, and 0-based numbering.
-- Split CodePipeline action `Configuration` into per-key `Stages[N].Actions[M].Configuration.<Key>` rows rather than one JSON object row. For example, display each literal for `BranchName` and `PollForSourceChanges`. Keep same-action key rows contiguous without duplicate keys, retaining original string values (`false` is also a string). Retain input key order within Configuration. This expands catalog Configuration object displays; do not add keys to catalogs.
-- Do not write CFn expressions such as `Fn::ImportValue`, `Ref`, or `Fn::GetAtt`, or Export names in CodePipeline Configuration resource references. Uniquely follow referenced actual resources from provided template Output/Exports, resource definitions, and same-target detailed designs, displaying confirmed names as relative resource links. Link CodeCommit provider `RepositoryName` to CodeCommit.Repository and CodeBuild provider `ProjectName` to CodeBuild.Project, matching display text to RepositoryName/Name, respectively. Other references also link to same-target actual resource anchors. If references are unconfirmed, designs unregistered, or candidates multiple, show missing information and stop without inferring. Do not add AWS API permissions for display changes; existing-resource retrieval follows the above task boundary.
+Read [CodePipeline](detailed-design-resources.md#codepipeline).
 
 ### Glue
 
-- Display `Glue.Job.DefaultArguments` and `NonOverridableArguments` as 1 row per key, such as `DefaultArguments["--job-language"]`, rather than one JSON object row. Value contains only string values (example: `python`); retain key order and original row comments. Empty objects retain container rows. Do not change authoritative model formal properties/JSON values or add keys to catalogs.
+Read [Glue](detailed-design-resources.md#glue).
 
 ### CodeBuild
 
-- Omit `CodeBuild.Project.Id` from generated Markdown while retaining its Model values.
-
-- Display `CodeBuild.Project.Environment.EnvironmentVariables[]` as 1 row per variable with Property `Environment.Variables[N].<Name>`. PLAINTEXT literals display only values (example: `cde`) in Value without Type prefixes. Resource references place standalone Markdown links with relative paths and explicit anchors in Value (example: `[venus-dev-snowflake-cicd-keypair-cde](secretsmanager.md#secretsmanager-snowflakekey)`), without surrounding backticks. Retain confirmed Type (PARAMETER_STORE/SECRETS_MANAGER) in hidden markers such as `<!-- codebuild-variable-type: SECRETS_MANAGER -->` at the start of referenced rows' `Description`. SECRETS_MANAGER links to same-target SecretsManager.Secret; display text retains confirmed Name and required selectors. If PARAMETER_STORE references are unregistered in catalogs, treat as blockers requiring framework support; do not infer/add resources. Retain literal `:` and selectors. Prohibit duplicate variable names, Type prefixes, and separate formal Name/Type/Value displays; row order follows array element order.
-- CodeBuild `Environment.EnvironmentVariables[].Value` with `Type=PLAINTEXT` must be a literal string. Markdown Resource links and structured `$modelRef` references are blocking ERRORs in both CREATE and IMPORT, regardless of producer type, attribute, existence or Model/IaC equality. Plain ARN/URL strings remain literals. The validator reports the Model/design path, Resource, variable Name, Type and Property; Issues saves these as numbered CodeBuild issues in `issues.md`. A missing display Type marker means PLAINTEXT and does not permit a Resource link. Never change Type or convert links automatically.
-- Display `CodeBuild.Project.VpcConfig.Subnets` and `SecurityGroupIds` as 1 row per target resource, with Properties `VpcConfig.Subnets[N]` and `VpcConfig.SecurityGroupIds[N]`, respectively. `N` is sequential from 1 within each property; Value contains exactly 1 resource link to same-target `EC2.Subnet` or `EC2.SecurityGroup`. Also permit `PENDING_DEPLOY` reference links; prohibit JSON arrays, backtick-enclosed links, and standalone formal-property displays. Display in order of `Subnets[N]`, `SecurityGroupIds[N]`, and `VpcConfig.VpcId`; only these 2 arrays are catalog-order exceptions. Retain multiple rows in models in row order as formal `VpcConfig.Subnets`/`VpcConfig.SecurityGroupIds`.
+Read [CodeBuild](detailed-design-resources.md#codebuild).
 
 ### Subnet lists
 
-- Subnet lists display 1 element per row across all services, appending `[N]` to terminal property names. If formal properties end in `[]`, replace only that suffix with `[N]`. Also apply common numbering to parent object arrays. `N` is sequential from 1 per resource/property, including `[1]` for single elements. Do not change formal model properties or element order.
-  - Targets are `ApiGatewayV2.VpcLink.SubnetIds[]`, `CodeBuild.Project.VpcConfig.Subnets`, `EC2.VPCEndpoint.SubnetIds`, `EC2.TransitGatewayVpcAttachment.SubnetIds`, `ECS.Service.NetworkConfiguration.AwsvpcConfiguration.Subnets[]`, `ECS.CapacityProvider.ManagedInstancesProvider.InstanceLaunchTemplate.NetworkConfiguration.Subnets[]`, `ElasticLoadBalancingV2.LoadBalancer.Subnets[]`, `Lambda.Function.VpcConfig.SubnetIds`, `MWAA.Environment.NetworkConfiguration.SubnetIds`, `QuickSight.VPCConnection.SubnetIds`, `RDS.DBSubnetGroup.SubnetIds[]`, `RDS.DBProxy.VpcSubnetIds[]`, `RDS.DBProxyEndpoint.VpcSubnetIds[]`, and `Scheduler.Schedule.Target.EcsParameters.NetworkConfiguration.AwsvpcConfiguration.Subnets[]`.
-  - `SecretsManager.RotationSchedule.HostedRotationLambda.VpcSubnetIds` uses the same display. Retain the AWS comma-separated string type. Display the indexed rows as `RotationSchedule.HostedRotationLambda.VpcSubnetIds[N]` within the Secret table.
-  - Save new design references as same-target `EC2.Subnet` `$modelRef` nodes in formal per-element property rows. Generate Markdown Resource links through common presentation. During generation, also split existing JSON arrays, single literals of properties ending in `[]`, and Secrets Manager comma-separated values into elements. In this case, generate hidden `subnet-list-source` markers at the start of first display-row comments, restoring original values, formats, whitespace, comments, and row membership exactly. Do not infer reference links or resources from retrieved IDs.
-  - Reject empty lists, non-string/empty elements, gaps, duplicate indexes, 0-based numbering, invalid markers, marker/display-element/comment mismatches, and links to other resource types/targets. Do not save markers or display indexes in models. Single `SubnetId` retains existing formats; object arrays such as `SubnetMappings[].SubnetId` use common numbering.
+Read [Subnet lists](detailed-design-resources.md#subnet-lists).
 
 ### GuardDuty
 
-- Display `GuardDuty.Detector.Features[]` as 1 row per Feature with Property `Features[N].<Name>` and Value `<Status>`. Prohibit duplicate Names and separate formal `Features[].Name`/`Status` displays. Row order follows array element order; display `Features[].AdditionalConfiguration[]` as `Features[N].AdditionalConfiguration[M].<field>`.
+Read [GuardDuty](detailed-design-resources.md#guardduty).
 
 ### CloudTrail
 
-- Display `CloudTrail.Trail.EventSelectors[].DataResources[]` as 1 row per recording target. Properties are `EventSelectors[M].DataResources[N].S3` or `EventSelectors[M].DataResources[N].Lambda`; `M` is sequential from 1 within Trails, `N` within each EventSelector. Individual-resource Values contain exactly 1 same-target resource link to target `S3.Bucket` or `Lambda.Function`. For all-S3-bucket selections, place backtick-enclosed `All current and future S3 buckets` in `.S3` Value, covering object data events of all current and future S3 buckets. Do not enumerate buckets, create fictitious resource links, or display arrays/ARN strings. Do not permit this selection for `.Lambda`. `S3` represents formal `Type=AWS::S3::Object`; `Lambda` represents `Type=AWS::Lambda::Function`. Expand each display row into formal `EventSelectors[].DataResources[].Type`/`Values` pairs. Individual-resource `Values` retain target-resource links; S3 object targets reference bucket ARNs ending in `/`, Lambda targets function ARNs. Expand all-S3-bucket selections into `Type=AWS::S3::Object` and `Values=["arn:aws:s3"]`. Prohibit separate formal `Type`/`Values` displays and `N` gaps, duplicates, or 0-based numbering. Display other EventSelectors configuration rows as `EventSelectors[M].<field>` too.
+Read [CloudTrail](detailed-design-resources.md#cloudtrail).
 
 ### Events
 
-- Always include Property `Name` and `State` exactly once each for `Events.Rule`. Display order follows properties. Use confirmed Name/State values; ask humans if unconfirmed. Do not automatically fill State with values such as `ENABLED`.
+Read [Events](detailed-design-resources.md#events).
 
 ### S3
 
-- For `S3.Bucket`, use one anchor, `### S3.Bucket: <BucketName>` heading, and table per bucket. Heading display names match `S3.Bucket.BucketName`; anchors retain their saved values. Place Property `BucketName` in the first table row and design-only `Region` in the second; Region Value is a human-confirmed AWS region ID per bucket. Do not automatically copy target `awsRegion` from `project.json`; permit other regions such as `us-east-1`. If corresponding `S3.BucketPolicy` is designed, place only `S3.BucketPolicy.PolicyDocument` after `S3.Bucket` rows in the same table. Identify target buckets implicitly from containing blocks; do not create `S3.BucketPolicy.Bucket` rows or independent anchors/headings/tables.
-- If general-purpose `S3.Bucket` uses SSE-KMS, `S3.Bucket.BucketEncryption[].KMSMasterKeyID` links to its designed KMS reference. Alias references display `KMS.Alias.AliasName`; KeyId and Arn references display the resolved KeyId and Key ARN respectively. Display encryption methods as `BucketEncryption[].SSEAlgorithm`; restore both rows to formal properties in models.
-- S3 `BucketEncryption...KMSMasterKeyID` displays the design value based on its Model reference and attribute. The S3 observation state does not change that display; retain existing pending behavior when the referenced identifier is not confirmed.
+Read [S3](detailed-design-resources.md#s3).
 
 ## API-backed design resources
 
-Separate detailed-design targets from targets creatable with IaC. Even without CFn support, include registered API catalog resources in authoritative models and generate ordinary service metadata, resource listings, anchors, headings, and 4-column detail tables. Do not omit detailed designs because CFn is unsupported.
-
-- Registered API design resources include `Macie.ClassificationJob` and `QuickSight.Group`. Place `Macie.ClassificationJob` in the same `macie.md` as `Macie.Session`; place `QuickSight.Group` in `quicksight.md`. Each is an independent resource with a normal overview entry and detail heading. Display relationships follow `resource-layout.json`.
-- `framework/materials/api/*.properties` is authoritative for API selection lists; same-name `.json` files are authoritative for types/constraints. These are fixed design schemas based on official API requests/responses, not CloudFormation provider schemas. Retain source references, API version, source hashes, verification dates, and explicit `cloudFormationType` mappings on the framework side (`null` only for CFn-unsupported resources); do not add them as detailed-design AWS properties.
-- Retain formal API capitalization, including `Macie.ClassificationJob.name` and `QuickSight.Group.AwsAccountId`, `Namespace`, `GroupName`, and `Description`. QuickSight Group identity is `AwsAccountId` + `Namespace` + `GroupName`; `UpdateGroup` can change only `Description`. Do not add non-catalog fields, fictitious CFn types, runtime `clientToken`, or reference-derived generated ARNs as concrete desired Model properties.
-- Selection units are API root properties. Display `s3JobDefinition`, `scheduleFrequency`, `tags`, and identifier arrays as folded JSON. Do not split into leaf rows losing array element membership or embed Markdown links inside JSON. Use ordinary relative Markdown links for explanatory references to related resources.
-- For `bucketDefinitions`-type Jobs enumerating fixed buckets, link the `s3JobDefinition` rows to their folded JSON in the same Markdown; place `#### 対象S3 bucket` and 3-column mapping tables after Job configuration tables. Generate tables from bucketDefinitions in model `desired.row.*.document`. Display 1 bucket per row: Job cells are same-file links to those Jobs, account cells confirmed 12-digit IDs, and Bucket cells relative same-target S3 design links or external bucket-name literals. S3 link display names match linked BucketNames; keep same-account rows contiguous. Reject duplicate buckets, links to other Jobs, and empty tables.
-
-[Macie bucket mapping table example](detailed-design-samples.md#macie-bucket-mapping)
-
-- `framework/scripts/sync-model.py --write` generates folded JSON and mapping tables from model `desired.row.*.document` in Model order, also retaining selected `scoping`. Local validation matches accounts, buckets, and order between tables and JSON. Do not place fixed bucket mapping tables for `bucketCriteria`-type Jobs; model-row JSON objects are authoritative.
-- Require `name`, `jobType`, and `s3JobDefinition`; also validate unknown properties, types, enums, lengths, ranges, and nested objects/arrays. Omit unused optional array rows rather than using empty arrays.
-- `SCHEDULED` specifies exactly one execution frequency. `ONE_TIME` omits `scheduleFrequency` and `initialRun`. S3 targets are exactly one of `bucketDefinitions` or `bucketCriteria`. Also validate managed data identifier selection methods/ID arrays and custom data identifier mandatory relationships.
-- Write `Macie.ClassificationJob.jobId` as `IDENTIFIER_OUTPUT` in catalog order. Use existing `PENDING_DEPLOY` if uncreated and actual non-ARN IDs if retrieved. These values do not mean planned CFn creation.
-- If active tasks authorize existing Job retrieval, present candidates with `ListClassificationJobs`; after human selection, retrieve only selected root properties and required `jobId` with `DescribeClassificationJob`. Do not generate Cloud Control API types. Omit rows for missing or null optional fields; do not save entire responses, statistics, or execution states. Do not persist reference-derived generated ARNs in Model authority.
-- For QuickSight Groups, `CreateGroup`, `DescribeGroup`, `UpdateGroup`, and `DeleteGroup` are the lifecycle operations; `ListGroups` supports candidate discovery. For authorized existing-resource retrieval, list only the selected account and confirmed namespace, stop for human selection, then call `DescribeGroup` for selected values. Group membership is managed separately and is not part of this resource.
-- `QuickSight.Group.Arn` is an ARN output for `QuickSight.DataSource.Permissions[].Principal` references. Link that property to the Group resource using its `GroupName` as the display label. Keep Group `Arn` hidden from Model rows and identifier displays through `HIDDEN_PROPERTIES`; this does not prohibit a resolved ARN in generated Principal JSON. `PrincipalId` is a persistable non-ARN output.
-- Even when using API catalogs, retain `design` task AWS mutation prohibition and termination after local validation. Creating design documents does not authorize API mutations, Custom Resources, or Terraform introduction.
+Read [API-backed design resources](detailed-design-resources.md#api-backed-design-resources).
 
 ## Related resource display
 
-`framework/rules/resource-layout.json` explicitly defines `independent` or parent-merging relationships for every catalog resource detail block. Resources with independent detail blocks may still be combined into listing rows under Resource overview conditions. Separate display groupings from AWS/IaC resource identification and lifecycles.
-
-- In merging definitions, `parent` is the containing resource type, `parentProperty` the formal child-to-parent property, `maxCount` the maximum children per parent (`null` permits multiple), and `identityProperty` the leading child-identifying property. `display: rule-table` specifies Security Group horizontal tables with Direction.
-- Ordinary merging places child rows after all parent rows in the same table, with No. sequential across the entire table. `display: rule-table` places 1 rule per row in the single rule table described below. Neither creates independent headings, tables, or listings per child. Also include resource types of children designed as independent resources in `Owned catalog resource types`.
-- Omit `parentProperty` rows, resolving them as logical references to containing parents. Do not represent child-only designs referencing external existing parents in this format; report that corresponding parent designs or another display contract are required.
-- Retain single identity-free children without `identityProperty` as parent model rows. Existing S3 BucketPolicy retains this format.
-- For children with `identityProperty`, one instance extends from that property row until the next child's identity row. Place `<a id="<saved-anchor>"></a><!-- logical-id: <logical-id> -->` at the start of identity-row `Description`, followed by Japanese attribute meanings. Preserve saved `KMS.Alias` anchors through the common projection. Because `display: rule-table` rules lack name properties, retain existing internal identity markers and hidden current-ID markers in each rule row's `Direction` cell; do not create display links. These hidden markers are structural reference/identification information, not descriptions or AWS properties.
-- Retain existing confirmed child logical IDs. For new selected children, allocate typed logicalIds with the shared allocator; never derive IDs from AliasName or AWS enumeration. Do not duplicate anchors/logical IDs across parents and children or place identical child identity values under multiple parents. However, uncreated Security Group rule and RotationSchedule Ids are `PENDING_DEPLOY` in multiple rows, so distinguish by confirmed logical IDs and anchors.
-- Retain external references to child anchors. Do not replace with parent links or select first children as representatives.
-- Validate each child's properties against its own provider schema. Reject wrong-type owning parents, independent headings, missing identification, excessive child counts, duplicates, and broken references in local loops.
-
-For Lambda, combine 0 or more owning `Lambda.Permission` after all `Lambda.Function` rows in the same detail table. Do not create independent Permission headings/tables/listings; display selected properties as `Permission.*`, such as `Permission.Action` and `Permission.Principal`. Do not display `Id` or `FunctionName` rows, but retain their own formal rows and desired/observed in models. Place existing anchor/logical-id markers and `<!-- lambda-permission: <JSON> -->` in comments of each Permission's leading `Permission.Action`. JSON is `[確定済み表示名, [[正式Id property, 表示復元値, comment], [正式FunctionName property, 表示復元値, comment]]]`; Unicode-escape HTML and table/link syntax characters. Restore formal rows in catalog order upon readback; do not mix hidden markers into attribute descriptions. FunctionName desired rows and parent metadata are logical references to the same Function. Distinguish multiple uncreated Permissions by confirmed logical IDs and anchors; do not infer identity from Action values or order. Reject invalid markers, missing identification, membership contradictions, and duplicate properties/logical IDs/anchors.
-
-For Secrets Manager, combine `SecretsManager.Secret` and its single owning `SecretsManager.RotationSchedule` into one detail table; list both only as `SecretsManager.Secret`. Place RotationSchedule rows after all Secret rows in the same table. Display them as `RotationSchedule.*`, abbreviating `RotationRules.AutomaticallyAfterDays` to `RotationSchedule.AutomaticallyAfterDays`, and restore formal properties from the Model during readback. Display each metadata Key/Value pair as one row `RotationSchedule.Metadata[N].<Key>` with the corresponding Value, retaining the formal Model rows. On the leading displayed child row, use Description `<a id="<saved-anchor>"></a><!-- logical-id: <logical-id> --> <確定済み表示名>：<属性の説明>`. Use human-confirmed labels (example: `app-dev-key_rotate`) as display names; do not automatically fill from Secret names. Children retain identity and Id observed values as independent model resources. Omit `RotationSchedule.SecretId` from Markdown; its Model desired references the same Secret as parent metadata and observed remains the parent current identifier/`PENDING_DEPLOY`. Require at least one visible RotationSchedule property to carry its identity. Do not add parent explanatory rows. Reject missing/contradictory parent metadata/formal rows, invalid parent types, or multiple memberships under the same parent. Do not add rows to Secrets without selected RotationSchedules.
-
-For KMS, combine 0 or more `KMS.Alias` in `KMS.Key` tables. Omit `KMS.Alias.TargetKeyId` rows. Order KeyId, Key configurations, then AliasName; for multiple Aliases, retain each AliasName row and identification marker. Key listing `AliasNames` columns may display corresponding alias names.
-
-[KMS Alias example](detailed-design-samples.md#kms-alias)
-
-An ordinary S3 `KMSMasterKeyID` Alias reference remains `[alias/venus-dev-s3-file-transfer](kms.md#kms-s3filetransferkeyalias01)`, displaying AliasName. Only an explicit Model Key/Arn selector uses the Key display link described above.
-
-`EC2.SubnetRouteTableAssociation` is a single identity-free child of `EC2.Subnet`. Place only Markdown-display `EC2.RouteTableId` after all Subnet-own rows, treating it as formal `EC2.SubnetRouteTableAssociation.RouteTableId`. Do not create `Id` or `SubnetId`, or independent Association anchors/headings/tables/listings. Resolve owning Subnets from containing tables; omit RouteTableId rows themselves for Subnets without designed Associations.
-
-When maintaining new catalog resources, verify same-service ownership, one-to-many, shared/multiple targets, and external references, and register display policies as well. Do not automatically infer parent-child relationships solely from schema type names or reference properties. Do not unconditionally merge SQS/SNS multiple-target policies, IAM shared policies, or shared/multiple-target associations into one parent. If conditional merging is required, implement decision conditions and validation first. Retain independent detail-block displays outside existing merging targets; change policies in explicitly scoped framework tasks.
+Read [Related resource display](detailed-design-resources.md#related-resource-display).
 
 ## Security Group rules tables
 
-Security Group listings also use 3 columns; place SG Id, GroupDescription, selected GroupName, and VpcId in each resource's 4-column detail table. Even with 0 rules, place anchors, headings, and basic configuration tables. Only SGs with 1 or more rules have one horizontal rule table combining Inbound/Outbound after basic configuration tables. Do not create direction-separated tables, overall Ingress/Egress listings, or per-rule vertical 4-column tables.
-
-- Detail-table `Id` is SG current ID or `PENDING_DEPLOY`, `VpcId` an owning-VPC identifier reference, and `GroupDescription` a formal property value; omit none. `VpcId` links point to same-target VPC designs and display VPC current IDs or `PENDING_DEPLOY`. Confirm unconfirmed owning VPCs; do not infer default VPCs. Omit unselected `GroupName` rows.
-- Retain selected tags in exactly 1 `<!-- security-group-tags: [{"Key":"...","Value":"..."}] -->` line immediately after owning SG H3 headings. Do not add Tags columns or separate tag tables. Omit metadata itself if unselected. Each JSON element contains only string Key/Value; expand to model `Tags[].Key`/`Tags[].Value` retaining array order. Express strings delimiting comments with JSON Unicode escapes. Do not place metadata in listings or under other resources, or infer/add/delete tag values.
-- Rule tables display 1 rule per row with leading `Direction` column. Use only initial-capital `Inbound` or `Outbound` display values, mapping to formal resource-type Ingress/Egress. Do not create `SecurityGroupRuleId` or `Id` columns.
-- Require subsequent `IpProtocol` and `Port` columns, including selected properties from `CidrIp`, `CidrIpv6`, `Description`, `SourcePrefixListId`, `SourceSecurityGroupOwnerId`, and `DestinationPrefixListId`. Do not create `SourceSecurityGroupId` or `DestinationSecurityGroupId` columns. Use `—` for Destination cells of Inbound rows and Source cells of Outbound rows. Do not add `GroupId` or unregistered columns.
-- For rules selecting Security Groups as sources/destinations, place `<!-- security-group-id: <SourceSecurityGroupIdまたはDestinationSecurityGroupIdのValue> -->` at the end of Direction cells. Expand to `SourceSecurityGroupId` for Inbound and `DestinationSecurityGroupId` for Outbound, retaining Values including reference links losslessly. Do not duplicate values into display columns or separate descriptions.
-- Combine port displays into 1 `Port` column; do not create `FromPort`/`ToPort` columns. Use `443` for single ports and `1000-2000` format for ranges, expanding to formal FromPort/ToPort as identical/start-end values. ICMP/ICMPv6 (including protocol numbers 1/58) retain type/code in the same Port cells in `Type=8, Code=0` format; do not interpret as port ranges. TCP/UDP range is 0–65535, ICMP type/code -1–255; if type=-1, code is also -1. If neither FromPort nor ToPort is selected, use `—` without filling values. Do not reinterpret `All` or multiple disjoint ports as one range. Port is a display column name; do not add catalog properties.
-- Align only `No.` in SG listings/basic configuration tables with `---:`, and other columns and all rule-table columns with `---`. Use display-only `—` for unselected optional properties in rule tables; do not generate model sentinels. Use the same table even for one direction only; if both directions have 0 rules, omit only the rule table. Retain SG anchors as reference targets from listings/other resources. Do not reinterpret undesigned rules as deny settings or AWS default rules, or automatically fill rules.
-- Each rule has exactly one of IPv4 CIDR, IPv6 CIDR, Prefix List, or Security Group as source/destination. Attach `SourceSecurityGroupOwnerId` to `SourceSecurityGroupId`. Retain values, references, `-1`, and Port ranges/ICMP type/code; do not rewrite to `All` or inferred service names. Do not add Regions or Types such as HTTP/HTTPS for display.
-- Direction cells of independent `EC2.SecurityGroupIngress`/`EC2.SecurityGroupEgress` use `Inbound <a id="<saved-anchor>"></a><!-- logical-id: <logical-id> --><!-- rule-id: <IdのValue> -->`, beginning with `Outbound` for Egress. Append the above `security-group-id` marker only if Security Group references exist. Display only Direction in tables, retaining logical IDs, anchors, and retrieved current IDs or `PENDING_DEPLOY` as hidden structure. Do not duplicate Id into on-screen columns or descriptions; retain formal model property `Id`. Resolve `GroupId` from containing SGs; do not infer membership under other SGs from occurrence order or physical IDs. Stop if only external SGs are referenced and containing SG designs are absent.
-- Inline rules designed as SG-own `SecurityGroupIngress[]`/`SecurityGroupEgress[]` use only `Inbound` or `Outbound` in Direction cells, without identity or rule-id markers. Append the above `security-group-id` marker only if Security Group references exist. Do not create non-catalog inline rule IDs or convert to independent rules. Retain inline/independent rule distinctions even within the same table.
-- SG attributes, inline rules, independent rules, and parent references in model properties are authoritative for designs; generate SG basic configuration tables, rule tables, and hidden Direction/owning-SG metadata. Common parsers expand to formal catalog properties only during display validation/explicit migration, retaining SG attributes, inline rules, and independent rules. Do not rewrite original Markdown or duplicate configuration values in listings.
+Read [Security Group rules tables](detailed-design-resources.md#security-group-rules-tables).
 
 ## Folded JSON in detailed designs
 
-Generate structured settings and policy documents as fenced JSON inside collapsed
-`<details>` sections after the owning Resource's configuration table. The Value cell
-links to the section in the same Markdown. Generate no separate JSON files or links
-to them. Display empty arrays (`[]`) and objects (`{}`) from row values inline in
-the Value cell. Preserve existing service-specific displays that project structured inputs
-into individual settings or Resource links. Keep every key, value, and array order
-in JSON displayed as a document, including Version and Id in policies.
-
-The authoritative input is `desired.row.*.document` or the structured value in
-`desired.row.*.value`. Existing Model JSON artifact links continue to identify
-documents and supply the Value cell's link labels, with only a trailing `.json`
-removed. Structured row values without an artifact link use `JSON` as the link
-label. Validate artifact ownership and uniqueness without reading a separate
-file. Do not migrate these Model values just to change the display. Resolve
-formal references in memory and compare the saved Markdown
-against the expected rendering. Do not write resolved ARNs back to the Model or
-infer missing identifiers. Preserve existing secret and identifier display rules.
-
-Keep generated sections in the owning Resource's display block. Retain existing
-policy anchors, IAM trust and inline policy labels, and the policy document's
-schema and statement checks. Inline policy names still come from the immediately
-preceding PolicyName row. IAM inline Statement Sid remains limited to 16 characters.
-
-A service-scoped display migration can retire old Model-owned JSON files when
-those exact paths are authorized. Preserve unrelated files.
+Read [Folded JSON in detailed designs](detailed-design-tables.md#folded-json-in-detailed-designs).
 
 ## Links and anchors
 
-- Authoritative Resource references, including `parentReference`, are `$modelRef` objects with exactly `logicalId` and `attribute`. Resolve them structurally through the shared target-local logical identity and attribute/type contracts. Markdown Resource links are not Model inputs.
-- Generated Value columns use relative Markdown links with confirmed display names or observed identifiers as labels. Place explicit `<a id="<saved-anchor>"></a>` anchors before headings or at the existing grouped-child marker position. Preserve the logicalId's case. Name changes do not change these anchors.
-- Same-type resources with equal names still have different fixed logicalIds. Config Recorder/DeliveryChannel and grouped children use the same typed-ID rule; no name normalization disambiguation is needed.
-- Other-file example: `[flow-role](iam.md#iam-flow-role)`. Same-file example: `[flow-log](#vpc-flow-log)`.
-- Validate generated file/anchor existence, without treating those links as Model authority. Valid logical references produce links even when physical resolution is logical-only, pending or unresolved. Confirmed identifier outputs use confirmed Observed labels under existing display rules; otherwise use the existing Resource display name, label or logical/type fallback. Never recover arbitrary labels, guess anchors or invent IDs. Missing/ambiguous logicalIds, invalid attributes/types/scopes and missing/invalid/ambiguous saved anchors do not produce normal links.
-- IaC generation resolves typed Model references and explicit engine correspondence/attribute. CloudFormation uses cfn-logicalId for Ref/GetAtt; Terraform uses its resource attributes. Do not emit raw Markdown Resource links or display labels into AWS settings. IMPORT targets still require approved existing handoff designs.
+Read [Links and anchors](detailed-design-tables.md#links-and-anchors).
 
 ### Limited Route53 ImportValue notation
 
-Only `Route53.RecordSet.AliasTarget.HostedZoneId` additionally permits the exact Model
-notation `Fn::ImportValue: <ExportBase>${Suffix}`. ExportBase is a fixed PascalCase
-name matching `[A-Z][A-Za-z0-9]*`; `${Suffix}` occurs exactly once at the end.
-This denotes ImportValue of an Export name composed with Sub, not arbitrary YAML.
-Permit the expression alone (optionally backtick-quoted), or as the entire label of an
-unquoted file-level link, for example
-`[Fn::ImportValue: QuickSightWebsiteInterfaceEndpointHostedZoneId${Suffix}](vpc-endpoint.md)`.
-The link destination must be an existing service design in the same target directory,
-with a single lower-kebab-case `.md` filename. Reject external/absolute paths, traversal,
-queries, fragments, missing files and symlinks escaping that directory. The link is
-explanatory; it does not prove Export ownership or return values.
-
-Model input and Markdown validation share this syntax/link check. Reject unknown or
-nested functions, empty/whitespace-containing Export bases, missing/repeated/misplaced
-Suffix, other variables, malformed substitutions/links, extra text and use of this
-notation on other properties. A file-level link for this property must use the exact
-permitted expression; ordinary anchor references retain their existing checks.
-Do not compare accepted expression text with the provider's HostedZoneId length limit.
-Retain provider type/length/enum/pattern checks for ordinary literals. This exception
-does not verify Suffix values, Export existence/ownership or resolved return type/length;
-IaC and deployment preflight retain those responsibilities and their existing checks.
+Read [Limited Route53 ImportValue notation](detailed-design-tables.md#limited-route53-importvalue-notation).
 
 ## Generated values and deployment state
 
-- Place required non-ARN generated current identifiers as formal catalog properties designated `IDENTIFIER_OUTPUT` in `framework/materials/aws/*.properties` at catalog-order positions in corresponding resource tables, rather than independent sections. Do not create synthetic labels such as `VPC ID` or `Subnet ID`.
-- Before deploying uncreated resources, identifier output row values are `PENDING_DEPLOY`. For example, `Description` of `EC2.VPC.VpcId` is `一意に識別するID`, expressing only attribute meanings rather than prefixes or retrieval sources.
-- Follow [observed-values](observed-values.md) for retrieval, updates, and propagation to all referencing sources; display Comments retain attribute meanings.
-- For resources whose ordinary catalog properties such as human-selected names serve as current identifiers, use those properties; do not create duplicate non-`IDENTIFIER_OUTPUT` rows.
-- Track old physical values in Git history and AWS/IaC deployment history; do not save them in detailed designs or scenario evidence.
-- Runtime Model retains anchor-resolved logical references as `desired.*` and Markdown display text or identifier output values as `observed.*` under the same row keys for identifier output/reference rows.
-
-[Pre-Deploy reference example](detailed-design-samples.md#pending-reference)
-
-[Post-Deploy reference example](detailed-design-samples.md#deployed-reference)
-
-[Resource's own identifier output example](detailed-design-samples.md#identifier-output)
+Read [Generated values and deployment state](detailed-design-tables.md#generated-values-and-deployment-state).
 
 ## CloudFormation S3 placement display
 
-Do not generate TemplateBucket/TemplateKeyPrefix `Property | Value` tables. A template bucket may be specified directly or as a same-target S3 Model reference; Artifact buckets retain their existing reference requirement. If model configurations exist, output hidden `<!-- templateBucket: <value> -->`/`<!-- templateKeyPrefix: <value> -->` comments, retaining structural checks and saved-output comparison. Only if artifact mappings exist, generate `## S3配置` and `### 配置ファイル` (`No. | StackName | Resource | Property | Source | Bucket | KeyPrefix`) after Stack listings. No. is sequential display order, Resource is CFn logical ID, and Bucket is a BucketName-displaying same-target S3 design link. This displays deployment inputs, not AWS property tables. Continue omitting Deployment configuration tables displaying MaxConcurrentStacks. Retain existing stack displays without placement specifications. Follow CloudFormation S3配置 in `model-information.md` for authoritative fields/examples.
+Read [CloudFormation S3 placement display](detailed-design-tables.md#cloudformation-s3-placement-display).
 
 ## Narrow DNS and IMPORT preparation references
 
