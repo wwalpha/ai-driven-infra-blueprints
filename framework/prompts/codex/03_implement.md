@@ -2,7 +2,7 @@
 
 The standalone examples use `python3`. Use the Python 3 launcher configured for the repository. In a managed Worktree, pass the script or module and its arguments to `python3 framework/scripts/worktree-cli.py run`. See [Run Python in the Worktree](../../../.agents/skills/worktree/SKILL.md#run-python-in-the-worktree).
 
-[Service Model sources](../../rules/model-templates.md) define environment-specific properties as authority. Read with the shared Model loader and use `model/cli.py trace <service.properties> <key>` for source locations. Implement must not save or change Model or Observed values; read dependencies grant no write authority.
+[Service Model sources](../../rules/model-templates.md) define environment-specific properties as authority. Read with the shared Model loader and use `python3 -B framework/scripts/model/cli.py trace <service.properties> <key>` for source locations. Implement must not save or change Model or Observed values; read dependencies grant no write authority.
 
 Follow [task-contract](../../rules/task-contract.md) for contract registration, stopping/resuming.
 
@@ -55,15 +55,19 @@ Implement design inputs are only authoritative model properties. Do not read gen
 
 If Implementation scope specifies detailed design `.md` files, treat them as scope selectors. Without reading bodies, map `docs/designs/<environment>/<target-directory>/<service>.md` path/file stem to `model/<environment>/<target-directory>/<service>.properties` in the same environment/target/service and confirm equality with the selected project target. If corresponding models cannot be uniquely identified, stop without guessing.
 
+For each shared CloudFormation template, list its consuming environment, target, stack and parameter file from stack declarations before proposing a change. Compare the affected property's effective value before and after for each instance, including conditions and defaults. Flag unresolved inputs and unintended changes outside scope before editing. Prefer an existing target parameter when it isolates the requested change. Discovery grants no additional write or deployment authority.
+
+Resolve each counterpart independently with `python3 -B framework/scripts/model/cli.py find <target-service.properties> '<selector>'` using the confirmed CloudFormation Resources key (for example, `CodeBuildSecurityGroup`) or a target-local property key or logicalId. Read the matching group and verify the resource type and, for CloudFormation, the stack-specific cfn-logicalId. Neither a resource number nor a typed Model logicalId from another environment establishes correspondence.
+
 For resource-limited scope, partially read authority with the following existing command. For a removal target identified in IaC, follow the removal procedure if no current Model entry corresponds to it. Selectors require exact matches for resource number (fixed entry, such as `001`) or immutable typed logicalId; stop on unmatched/ambiguous selections.
 
 ```console
 python3 -B framework/scripts/model/cli.py resource model/<environment>/<target-directory>/<service>.properties <resource-selector> <another-resource-selector>
 ```
 
-Retrieve only target resources and parents, children, and siblings in the same group required by existing specifications, and service metadata/notes; do not add custom extraction. Specify one or more selectors in the same command for each Model. Use the same command for single files and split entry indexes; do not load unrelated resources or all parts into context. Service-wide scope may use entire service properties; “対象accountの承認済み設計すべて” may use target service model sets. Split models follow existing `model/cli.py` entry indexes and part structure; read only required parts.
+Retrieve only target resources and parents, children, and siblings in the same group required by existing specifications, and service metadata/notes; do not add custom extraction. Specify one or more selectors in the same command for each Model. Use the same command for single files and split entry indexes; do not load unrelated resources or all parts into context. Service-wide scope may use entire service properties; “対象accountの承認済み設計すべて” may use target service model sets. Split models follow existing `framework/scripts/model/cli.py` entry indexes and part structure; read only required parts.
 
-Limit reads to implementation scope resources/properties and producer properties needed for reference resolution. Use producer `model/cli.py resource` for additional retrieval too, without expanding change scope. Reading all target Markdown as fallback is prohibited. Do not reread material already confirmed in the same task unless content changes, validation fails, or unresolved dependencies exist.
+Limit reads to implementation scope resources/properties and producer properties needed for reference resolution. Use producer `framework/scripts/model/cli.py resource` for additional retrieval too, without expanding change scope. Reading all target Markdown as fallback is prohibited. Do not reread material already confirmed in the same task unless content changes, validation fails, or unresolved dependencies exist.
 
 `<target-directory>` is the selected target's alias if present, otherwise AWS account ID.
 

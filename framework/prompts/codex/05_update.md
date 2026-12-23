@@ -8,7 +8,11 @@ Model correction does not require the old Model to be valid or unchanged. IMPORT
 
 [Service Model sources](../../rules/model-templates.md) define environment-specific
 properties as authority. Read with `model.sources.load_model`; use
-`model/cli.py trace <service.properties> <key>` to locate exact source bytes.
+`python3 -B framework/scripts/model/cli.py trace <service.properties> <key>` to locate exact source bytes.
+For each target, use `python3 -B framework/scripts/model/cli.py find <service.properties> '<selector>'` and confirm the local resource type and logicalId before selecting a group. Never carry resource or row numbers across environments. Report the resource, property, traced source path and line, and affected generated paths together. Determine outputs from generation rules and incoming references.
+
+For a local Model and IaC request without AWS access, finish the explicitly requested Model-only correction first. Report the approved design scope and remaining IaC work. Stop at the Task boundary. A separately requested [implement](03_implement.md) Task compares the approved Model with IaC and runs local static checks. Do not select the infrastructure update branch or deploy.
+
 Design edits change desired/display/reference keys; authorized observation saves
 change only selected `observed.row.<id>.value` keys in the same Model. Record the
 entry, actual parts, required incoming consumers and generated paths in the Task.
@@ -33,7 +37,7 @@ Do not acquire AWS values in this branch. Keep the infrastructure branch separat
 For authorized additions use the [Model allocation CLI](../../docs/model-identity.md#ordinary-create-and-import-additions)
 with the complete external candidate and explicitly ordered Resource numbers.
 Preview first, then pass `--write-candidate` to update the candidate. Publish the
-complete candidate through [`model/cli.py edit`](../../docs/model-helper-integration.md#保存権限)
+complete candidate through [`framework/scripts/model/cli.py edit`](../../docs/model-helper-integration.md#保存権限)
 with the selected Task. The old baseline records bytes and file sets,
 without `load_model` or fixed-field/layout validation. The candidate must pass structure,
 ID and reference checks. Never manually persist generated views; generate and validate
@@ -187,7 +191,7 @@ Before file changes, determine targets and scope in the following order.
 2. Obtain environment, target and service from changed real format-2 entrances/parts, using `model.sources.source_scope` and common discovery. Use `model.impact.affected` to identify required incoming consumers. Alias wins over account ID; execution account IDs never identify paths. Do not create Models merely because targets are registered.
 3. Confirm exactly 1 environment/target directory combination matching a `project.json` target; obtain the alias if present and always the actual AWS account ID. Stop without file changes if no human-edited authoritative design inputs exist, the requested deployment target is ambiguous, or targets are unregistered. For common edits, generate/validate every consumer in a separate design task, then explicitly hand off exactly one deployment target; never infer permission for other consumers.
 4. Design scope is all existing model properties edited by the human in the same target. Use model row documents as input for policy/setting JSON bodies; do not adopt manual Markdown/JSON artifact diffs as design values.
-5. Match corresponding authoritative service properties against existing IaC/parameters; implement only differing properties. Resolve CloudFormation stack scope only from authoritative `cloudformation-stacks.properties` in the same target. Use `desired.stack.*.name`, `.template`, `.parameters`, `.deployOrder`, and `desired.deployment.maxConcurrentStacks`; effective MaxConcurrentStacks is 1 when omitted. Confirm resource ownership and each shared-template stack instance/parameter mapping from service properties and existing IaC; stop if ambiguous. If changed design references resources owned by other stacks in the same account/region, also consider those producer stacks for necessary Output/Export additions.
+5. Match corresponding authoritative service properties against existing IaC/parameters; implement only differing properties. Resolve CloudFormation stack scope only from authoritative `cloudformation-stacks.properties` in the same target. Use `desired.stack.*.name`, `.template`, `.parameters`, `.deployOrder`, and `desired.deployment.maxConcurrentStacks`; effective MaxConcurrentStacks is 1 when omitted. List each shared-template consumer (environment, target, stack, parameter file) and compare effective before/after values, including conditions and defaults. This read-only comparison does not expand Deployment scope. Preserve out-of-scope instances. Confirm resource ownership and each shared-template stack instance/parameter mapping from service properties and existing IaC; stop if ambiguous. If changed design references resources owned by other stacks in the same account/region, also consider those producer stacks for necessary Output/Export additions.
 6. Deployment scope is the above StackNames, templates/parameters, or Terraform roots/resources and dependencies. For CloudFormation, stop without guessing/migration if DeployOrder is unset; the controller enforces order and parallel limits. Do not convert DeployOrder to template DependsOn. For Terraform, resolve roots, workspaces, backends, variable inputs, modules/resources, and dependencies from existing IaC; stop for missing/mismatched inputs. Different StackNames using the same template are separate units; include only stacks owning changed design resources in scope. If handling producers and consumers requiring cross-stack exports in the same task, include both stacks in scope.
 
 Stop without incorporating out-of-scope uncommitted changes. Only if repository information cannot uniquely identify deployment units, ask one missing item such as stack name per response. Do not require the user to reenter targets, paths, or entire scope identifiable from the repository; do not infer values.

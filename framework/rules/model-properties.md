@@ -9,15 +9,15 @@ strict JSON continuation and discovery. Initial conversion targets about600 line
 a giant Resource may exceed600 lines in its own part. Ordinary edits preserve part names,
 order, retained block placement and Row order. Append Resources without repartitioning.
 Observation updates patch only their values and preserve unrelated bytes.
-Use model/cli.py edit with an external complete properties candidate and explicit Task;
+Use framework/scripts/model/cli.py edit with an external complete properties candidate and explicit Task;
 generate Markdown/JSON separately through the existing validation pipeline.
 
 ```console
-python -B framework/scripts/model/cli.py find model/<environment>/<target-directory>/<service-id>.properties '<logical-id-or-property-key>'
-python -B framework/scripts/model/cli.py resource model/<environment>/<target-directory>/<service-id>.properties '<resource-number-or-logical-id>'
+python3 -B framework/scripts/model/cli.py find model/<environment>/<target-directory>/<service-id>.properties '<logical-id-or-property-key>'
+python3 -B framework/scripts/model/cli.py resource model/<environment>/<target-directory>/<service-id>.properties '<resource-number-or-logical-id>'
 ```
 
-Use trace for source files/lines and derived origins. find returns matching locations;
+Resolve selectors separately in each target. Confirm the local typed logicalId and property before tracing its exact key. Use trace for source files/lines and derived origins. find returns matching locations;
 resource returns one exact number/logicalId's authoritative group and source
 locations, including parent/child/siblings, desired/display/observed/documents/references
 and service metadata/notes. Unknown/ambiguous selectors fail. Do not write an extracted

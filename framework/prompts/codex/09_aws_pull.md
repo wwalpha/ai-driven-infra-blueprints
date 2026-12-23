@@ -175,7 +175,7 @@ JSON as plain JSON, without fences or approval booleans. This is integrity evide
 Human authentication. Do not edit Review to overcome a failed check. Task scope and
 worktree must match. No AWS APIs may run after this Task starts.
 
-Save once through existing `model/cli.py edit <entrance> --candidate <external-directory>
+Save once through existing `framework/scripts/model/cli.py edit <entrance> --candidate <external-directory>
 --task-file <selector>`. The opt-in guard checks exact Review/Before/After/source/candidate,
 existing CREATE keys and preserved identity/mode/layout/references; ordinary update is
 unaffected. Existing Task authority, Publication Lock, input snapshots, Change Validation

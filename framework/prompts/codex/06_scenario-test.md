@@ -37,7 +37,7 @@ Do not execute scenarios requiring AWS mutation or destructive operations until 
 9. Read necessary runtime Models through logical `model/<environment>/<target-directory>/<service-id>.properties` selectors as read-only design input
 - [project-configuration](../../rules/project-configuration.md).
 
-Obtain design values from `desired.*` and necessary current identifiers from `observed.*`. Check entry indexes, locate needed properties/identifiers with existing `model/cli.py find`, and partially read only target resources and necessary referenced resources with `model/cli.py resource`. For split models, load only relevant portions of required parts into LLM context; do not preread generated `docs/designs/**` Markdown bodies as ordinary design input.
+Obtain design values from `desired.*` and necessary current identifiers from `observed.*`. Check entry indexes, locate needed properties/identifiers with existing `framework/scripts/model/cli.py find`, and partially read only target resources and necessary referenced resources with `framework/scripts/model/cli.py resource`. For split models, load only relevant portions of required parts into LLM context; do not preread generated `docs/designs/**` Markdown bodies as ordinary design input.
 
 Retain Markdown/JSON artifact generation and authoritative properties consistency validation through existing scripts/local loops. Do not reduce Validation scope or checks because LLM prereading is omitted.
 

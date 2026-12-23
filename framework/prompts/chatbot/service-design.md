@@ -4,7 +4,7 @@ The standalone examples use `python3`. Use the Python 3 launcher configured for 
 
 [Service Model sources](../../rules/model-templates.md) define environment-specific
 properties as authority. Read with `model.sources.load_model`; use
-`model/cli.py trace <service.properties> <key>` to locate exact source bytes.
+`python3 -B framework/scripts/model/cli.py trace <service.properties> <key>` to locate exact source bytes.
 Design edits change desired/display/reference keys; authorized observation saves
 change only selected `observed.row.<id>.value` keys in the same Model. Record the
 entry, actual parts, required incoming consumers and generated paths in the Task.

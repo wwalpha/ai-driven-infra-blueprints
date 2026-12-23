@@ -5,7 +5,7 @@ description: Use when locally investigating/validating the specified AWS Bluepri
 
 [Service Model source authority](../../../framework/rules/model-templates.md) applies.
 Read the environment-specific properties through `model.sources.load_model` and
-`model/cli.py trace <service.properties> <key>`. Edit desired/display/reference keys
+`python3 -B framework/scripts/model/cli.py trace <service.properties> <key>`. Edit desired/display/reference keys
 only within the selected Task; authorized observations change only the selected
 `observed.row.<id>.value`. Record the entry and actual parts, required incoming
 consumers and generated paths in the Task. Read dependencies grant no write scope.
