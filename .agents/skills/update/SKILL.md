@@ -7,7 +7,7 @@ Select the workflow using [Workflow selection](../../../framework/rules/task-con
 
 **Before any Model or IaC search**, read Common update authority and the selected branch below together. For local Model + IaC without AWS, select ordinary Model-only correction first. Stop before a separate implement Task.
 
-For a scoped property use this order after the required reads.
+For ordinary correction the first two sections of `framework/prompts/codex/05_update.md` are consecutive. Read both through the end of Ordinary Model correction in one pass. Then use this order for a scoped property. For a known target entry use `model/<environment>/<target-directory>/<service>.properties` directly. For an unknown entry list only that directory's service filenames.
 
 1. Query the selected entry directly with `python3 -B framework/scripts/model/cli.py find <service.properties> <short-name> --property --limit 1`. Use the returned total, identity, path, line and value. Page when needed.
 2. Request only missing evidence. Use `incoming <service.properties> <fixed-number>` for consumers and `template-users <template-path>` for shared IaC. Batch independent reads. A Model-only lookup needs no IaC scan.

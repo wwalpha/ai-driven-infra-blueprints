@@ -1,4 +1,11 @@
 # AGENTS.md
+
+**First reads for Model and IaC requests, including dry runs.** Read this file and [Workflow selection](framework/rules/task-contract.md#workflow-selection) before project discovery. The first shell batch may include timing and checkout checks. Do not include directory listings, file searches, Model or template reads in that batch.
+
+1. Open the selected Skill directly at `.agents/skills/<skill>/SKILL.md` and follow its prompt reads before data access. For a known choice, read the Skill and its required prompt sections together in that order.
+2. Execute the prompt's targeted lookup first. Batch independent target queries. Scope additional reads to the missing evidence. Do not repeat a lookup via raw files or scan the repository for confirmation.
+3. A read-only answer reports the actual evidence and any gaps. Do not start a change Task or claim formal completion. Preserve required checks for the requested phase.
+
 Model correction does not require the old Model to be valid or unchanged. IMPORT Resources may be acquired repeatedly and updated or corrected. Safety is determined by Task change authority, necessary Human consent and the final Model integrity. IMPORT acquisition/registration remains exclusive to `/import`; `/aws-pull` additionally permits read-only comparison of existing CREATE Resources before its approved Model-only Task; ordinary `/update` may correct only the Resources and fields explicitly requested by the Human, without AWS acquisition authority. Dedicated merge/delete/retarget and value-preserving operations retain their own raw-value preservation checks.
 
 
