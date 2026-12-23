@@ -17,6 +17,10 @@ python3 -B framework/scripts/model/cli.py find model/<environment>/<target-direc
 python3 -B framework/scripts/model/cli.py resource model/<environment>/<target-directory>/<service-id>.properties '<resource-number-or-logical-id>'
 ```
 
+For targeted reads, run `python3 -B framework/scripts/model/cli.py resource <service.properties> <local-selector> --property '<formal-property>'` (repeat the flag for related fields). Use the exact full property, including array markers, from the target Model. The result includes source paths, lines, resource identity and matching rows. Use `find` then `trace` for a single known key or derived origin. Expand to the unfiltered group for required context or validation. Limit discovery to relevant repository paths. Avoid parent-directory searches.
+
+For CloudFormation run `python3 -B framework/scripts/model/cli.py template-users infra/cloudformation/templates/<alias>/<file>.yaml` from the repository root (omit the alias segment for unaliased targets). Use the returned parameter paths directly. An empty list means no declared match. Confirm missing mappings before proceeding. This read does not evaluate conditions or grant write access.
+
 Resolve selectors separately in each target. Confirm the local typed logicalId and property before tracing its exact key. Use trace for source files/lines and derived origins. find returns matching locations;
 resource returns one exact number/logicalId's authoritative group and source
 locations, including parent/child/siblings, desired/display/observed/documents/references

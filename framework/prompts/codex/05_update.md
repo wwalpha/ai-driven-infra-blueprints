@@ -9,6 +9,10 @@ Model correction does not require the old Model to be valid or unchanged. IMPORT
 [Service Model sources](../../rules/model-templates.md) define environment-specific
 properties as authority. Read with `model.sources.load_model`; use
 `python3 -B framework/scripts/model/cli.py trace <service.properties> <key>` to locate exact source bytes.
+For targeted reads, run `python3 -B framework/scripts/model/cli.py resource <service.properties> <local-selector> --property '<formal-property>'` (repeat the flag for related fields). Use the exact full property, including array markers, from the target Model. The result includes source paths, lines, resource identity and matching rows. Use `find` then `trace` for a single known key or derived origin. Expand to the unfiltered group for required context or validation. Limit discovery to relevant repository paths. Avoid parent-directory searches.
+
+For CloudFormation run `python3 -B framework/scripts/model/cli.py template-users infra/cloudformation/templates/<alias>/<file>.yaml` from the repository root (omit the alias segment for unaliased targets). Use the returned parameter paths directly. An empty list means no declared match. Confirm missing mappings before proceeding. This read does not evaluate conditions or grant write access.
+
 For each target, use `python3 -B framework/scripts/model/cli.py find <service.properties> '<selector>'` and confirm the local resource type and logicalId before selecting a group. Never carry resource or row numbers across environments. Report the resource, property, traced source path and line, and affected generated paths together. Determine outputs from generation rules and incoming references.
 
 For a local Model and IaC request without AWS access, finish the explicitly requested Model-only correction first. Report the approved design scope and remaining IaC work. Stop at the Task boundary. A separately requested [implement](03_implement.md) Task compares the approved Model with IaC and runs local static checks. Do not select the infrastructure update branch or deploy.

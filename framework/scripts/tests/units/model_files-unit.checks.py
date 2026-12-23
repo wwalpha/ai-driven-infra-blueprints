@@ -33,6 +33,7 @@ from support.model_files_fixtures import (
     sys,
     write_model,
 )
+from support.model_parameter_inputs_fixtures import fixture as parameter_fixture
 from support.model_v2_fixtures import format_fixture
 from support.pytest_cli import run
 from utils.input_cache import input_context, memo_table
@@ -49,6 +50,25 @@ def check_cfn_selector():
     for selector in ("ec2-network", "cfn-stack-app-dev-network-Vpc"):
         with pytest.raises(ValueError):
             resource_keys(text, selector)
+
+
+def check_template_users(tmp_path, capsys):
+    """A shared template resolves only its own alias and environment-specific parameters."""
+    parameter_fixture(tmp_path)
+    template = "infra/cloudformation/templates/team/fixture.yaml"
+    args = ["template-users", "--repository-root", str(tmp_path)]
+    assert cli_main([*args, template]) == 0
+    consumers = json.loads(capsys.readouterr().out)
+    assert [item["environment"] for item in consumers] == ["preview", "prod"]
+    for item in consumers:
+        env = item["environment"]
+        assert item["parameters"] == f"infra/cloudformation/parameters/{env}/team/fixture.json"
+        assert item["stack"] == "fixture" and item["template"] == template
+        assert (tmp_path / item["file"]).read_text().splitlines()[item["line"] - 1].endswith("=fixture.yaml")
+    assert cli_main([*args, template.replace("/team/", "/other/")]) == 0
+    assert json.loads(capsys.readouterr().out) == []
+    assert cli_main([*args, "../fixture.yaml"]) == 1
+    assert not capsys.readouterr().out
 
 
 def check_cli_entrypoints(capsys):
@@ -307,6 +327,17 @@ def check_resource_reading_inputs(tmp_path):
                 '"$modelRef"'
                 in json.loads(result.stdout)["desired.row.001-003.document"][2]
             )
+        # A projection retains source evidence and observations, excluding sibling aliases.
+        compact = cli("resource", "KMS_Key_001", "--property", "KMS.Key.KeyId",
+                      "--property", "KMS.Key.Description")
+        assert compact.returncode == 0, compact.stderr
+        assert json.loads(compact.stdout) == {
+            key: origin for key, origin in extracted.items()
+            if key.startswith(("desired.resource.001.", "desired.row.001-001.",
+                               "desired.row.001-002.", "observed.row.001-002."))
+        }
+        missing = cli("resource", "001", "002", "--property", "KMS.Key.Description")
+        assert missing.returncode == 1 and not missing.stdout and "002" in missing.stderr
         result = cli("resource", "KMS_Key_060")
         assert (
             result.returncode == 0

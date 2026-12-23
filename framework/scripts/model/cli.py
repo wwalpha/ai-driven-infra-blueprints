@@ -109,6 +109,16 @@ def main(argv=None):
         command = commands.add_parser(name)
         command.add_argument("model", type=Path)
         command.add_argument("selector", nargs="+" if name == "resource" else None)
+        if name == "resource":
+            command.add_argument(
+                "--property", action="append", dest="fields", metavar="NAME",
+                help="exact formal property on each selected resource, repeatable",
+            )
+    consumers = commands.add_parser(
+        "template-users", help="list declared stack consumers of a repository-relative template"
+    )
+    consumers.add_argument("template", type=Path)
+    consumers.add_argument("--repository-root", type=Path, default=Path.cwd())
     incoming = commands.add_parser("incoming")
     incoming.add_argument("model", type=Path)
     incoming.add_argument("resource", nargs="+", metavar="FIXED_ID")

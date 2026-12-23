@@ -13,7 +13,7 @@ from utils.source_reads import FileReads
 
 import model.dependency_index as dependency_index
 from model import prepare_edit, publish_candidates, publish_edit, render_model
-from model.files import find_model, read_resources, trace_model
+from model.files import find_model, read_resources, template_users, trace_model
 from model.format import owner, patch, validate_blocks
 from model.identity import COUNTERS, allocate, preserve_allocation
 from model.pull_review import build
@@ -180,7 +180,7 @@ def execute(args):
     try:
         root = (
             args.repository_root.resolve()
-            if args.command in {"list", "index"}
+            if args.command in {"list", "index", "template-users"}
             else scope_for(args.model[0] if args.command == "edit" else args.model).root
         )
         with _imports_task_contract.task_reads(root):
@@ -222,7 +222,7 @@ def execute(args):
                 result = trace_model(args.model, args.key)
             elif args.command in {"resource", "find"}:
                 selected = (
-                    read_resources(args.model, args.selector)
+                    read_resources(args.model, args.selector, fields=args.fields)
                     if args.command == "resource"
                     else find_model(args.model, args.selector)
                 )
@@ -238,6 +238,9 @@ def execute(args):
                 }
             elif args.command == "incoming":
                 result = incoming_references(args)
+            elif args.command == "template-users":
+                task_path(root, required=False)
+                result = template_users(root, args.template)
             elif args.command == "index":
                 result = {"indexedModels": len(dependency_index.rebuild(root))}
             elif args.command == "list":

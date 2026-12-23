@@ -4,6 +4,7 @@ from pathlib import Path
 
 from contracts.model import RESOURCE_LOGICAL_ID_KEY, RESOURCE_TYPE_KEY
 from utils.input_cache import input_scope
+from utils.source_reads import FileReads
 
 import model.core as _imports_model_core
 import model.format as _imports_model_format
@@ -66,6 +67,10 @@ def resource_keys(text: str, selector: str, *, scope=None) -> set[str]:
     """Select one resource's display group and service-wide context without rewriting values."""
     values = properties(text)
     resources = dict(entries(values, "desired.resource."))
+    return _group_keys(values, resources, [_resource_number(resources, selector)], scope)
+
+
+def _resource_number(resources, selector):
     matches = [
         identity
         for identity, resource in resources.items()
@@ -75,6 +80,10 @@ def resource_keys(text: str, selector: str, *, scope=None) -> set[str]:
         raise ValueError(
             f"resource selector must match exactly one fixed entry number or logicalId: {selector!r} ({len(matches)} matches)"
         )
+    return matches[0]
+
+
+def _group_keys(values, resources, matches, scope, *, validate_only=False):
     logical = resource_identity.resource_index(values)
     neighbors = {identity: set() for identity in resources}
     resolver = resource_identity.Resolver(scope.root) if scope is not None else None
@@ -95,6 +104,8 @@ def resource_keys(text: str, selector: str, *, scope=None) -> set[str]:
         parent = logical[node.logical_id][0]
         neighbors[identity].add(parent)
         neighbors[parent].add(identity)
+    if validate_only:
+        return set()
     selected = set()
     pending = matches[:]
     while pending:
@@ -123,14 +134,16 @@ def read_resource(model_path: Path, selector: str) -> dict[str, tuple[Path, int,
 
 @input_scope
 def read_resources(
-    model_path: Path, selectors: list[str]
+    model_path: Path, selectors: list[str], *, fields: list[str] | None = None
 ) -> dict[str, tuple[Path, int, str]]:
     """Return the union of selected resource groups with original source locations."""
     owner = _imports_model_format.owner
     loaded = load_model(model_path.absolute())
-    keys = set()
-    for selector in selectors:
-        keys.update(resource_keys(loaded.text, selector, scope=loaded.scope))
+    resources = dict(entries(loaded.values, "desired.resource."))
+    numbers = [_resource_number(resources, selector) for selector in selectors]
+    keys = _group_keys(loaded.values, resources, numbers, loaded.scope, validate_only=bool(fields))
+    if fields:
+        return _property_records(loaded, numbers, fields)
     selected = {
         owner(key, loaded.authoritative) for key in keys if key in loaded.authoritative
     }
@@ -139,6 +152,69 @@ def read_resources(
         for key, value in loaded.authoritative.items()
         if owner(key, loaded.authoritative) in selected
     }
+
+
+def _property_records(loaded, numbers, fields):
+    """Preserve source records for every matching row and its reference metadata."""
+    values = loaded.authoritative
+    rows = resource_row_index(values)
+    prefixes = []
+    for number in numbers:
+        prefixes.append(f"desired.resource.{number}.")
+        for field in fields:
+            matches = [rid for rid, row in rows[number] if row.get("property") == field]
+            if not matches:
+                raise ValueError(f"resource {number} has no property {field!r}")
+            for rid in matches:
+                prefixes.extend((f"desired.row.{rid}.", f"observed.row.{rid}."))
+    selected = tuple(prefixes)
+    references = tuple(
+        f"desired.reference.{identity}."
+        for identity, spec in entries(values, "desired.reference.")
+        if spec["consumerKey"].startswith(selected)
+    )
+    included = selected + references
+    return {
+        key: (*loaded.locations[key], value)
+        for key, value in values.items()
+        if key.startswith(included)
+    }
+
+
+@input_scope
+def template_users(root: Path, template: Path):
+    """Resolve declared consumers without opening IaC files or scanning unrelated trees."""
+    base = Path("infra/cloudformation")
+    directory = base / "templates"
+    if not template.is_relative_to(directory) or ".." in template.parts or template == directory:
+        raise ValueError("expected a repository-relative infra/cloudformation/templates/... path")
+    reads = FileReads()
+    result = []
+    for scope in _dependency_model_sources.list_models(root, reads):
+        if scope.service != "cloudformation-stacks":
+            continue
+        target, _ = _dependency_model_sources.target_for(scope, reads)
+        folder = directory / (target.get("alias") or "")
+        if template.parent != folder:
+            continue
+        snapshot = load_model(scope.path, reads)
+        for identity, stack in entries(snapshot.authoritative, "desired.stack."):
+            if stack["template"] != template.name:
+                continue
+            parameters = stack["parameters"]
+            if not parameters or Path(parameters).name != parameters or parameters == ".." or "\\" in parameters:
+                raise ValueError(f"invalid parameter filename for {stack['name']}")
+            file, line = snapshot.locations[f"desired.stack.{identity}.template"]
+            result.append({
+                "environment": scope.environment,
+                "target": scope.target,
+                "stack": stack["name"],
+                "template": str(template),
+                "parameters": str(base / "parameters" / scope.environment / scope.target / parameters),
+                "file": str(file.relative_to(root)),
+                "line": line,
+            })
+    return result
 
 
 @input_scope
