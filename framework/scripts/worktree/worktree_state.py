@@ -22,7 +22,7 @@ class NeedsSync(Exception):
         super().__init__("base advanced; synchronize and reassess validation")
 
 
-def git(root, *args, check=True, timeout=None):
+def git(root, *args, check=True, timeout=None, batch_input=None):
     # Never route commands through an inherited worktree/private index or prompt.
     environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     environment.update(
@@ -33,7 +33,8 @@ def git(root, *args, check=True, timeout=None):
         cwd=root,
         env=environment,
         capture_output=True,
-        encoding="utf-8",
+        input=batch_input,
+        encoding="utf-8" if batch_input is None else None,
         timeout=timeout,
     )
     if check and result.returncode:
@@ -163,18 +164,27 @@ def task_start_commit(root, task_file):
         return None
     if state["task_file"] != task_file:
         raise Blocked("selected task does not match managed task_file")
-    task_worktree(root, state)
-    return _task_history(root, task_file, state, merge_base=True)
+    checkout = local_checkout(primary, common, state, setup=True)
+    return _task_history(root, task_file, state, merge_base=True, head=checkout.head)
 
 
-def _task_history(root, task_file, state, *, merge_base):
+def task_boundary(state):
     boundary = state.get("validation_base", state["start"])
     if state.get("integrationMode") == "pr":
         boundary = state.get("prUpdate", {}).get(
             "syncBase", state.get("prPublication", {}).get("baseCommit", boundary)
         )
-    start = output(root, "rev-parse", "--verify", boundary + "^{commit}")
-    if git(root, "merge-base", "--is-ancestor", start, "HEAD", check=False).returncode:
+    return boundary
+
+
+def _task_history(root, task_file, state, *, merge_base, head=None):
+    boundary = task_boundary(state)
+    if head and boundary == head:
+        return head
+    start = boundary
+    if not head or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", boundary):
+        start = output(root, "rev-parse", "--verify", boundary + "^{commit}")
+    if git(root, "merge-base", "--is-ancestor", start, head or "HEAD", check=False).returncode:
         raise Blocked("task lifecycle start is not an ancestor of HEAD")
     return start
 
@@ -276,24 +286,8 @@ def task_git_directory(common, target):
 
 
 def task_worktree(root, state):
-    target = Path(state["worktree"])
     _, common = _repository_identity(root)
-    directory = task_git_directory(common, target)
-    target_root, target_common = _repository_identity(target)
-    ref = f"refs/heads/{state['branch']}"
-    if (
-        target_root != target
-        or target_common != common
-        or Path(output(target, "rev-parse", "--absolute-git-dir")).resolve() != directory
-        or output(target, "symbolic-ref", "HEAD") != ref
-        or output(target, "rev-parse", "--verify", "HEAD^{commit}")
-        != output(root, "rev-parse", "--verify", ref + "^{commit}")
-    ):
-        raise Blocked(
-            "task worktree Git identity or branch changed; retain it for review"
-        )
-    idle_git(target)
-    return target
+    return local_checkout(root, common, state, setup=True).root
 
 
 @dataclass(frozen=True)
@@ -370,6 +364,30 @@ def working_changes(root, *, expected_head):
     return frozenset(changes)
 
 
+def sync_blobs(root, head, base, overlap):
+    """Read both versions by object name. Paths and blob data may contain newlines."""
+    if not overlap:
+        return {}
+    keys = [(rev, path) for path in sorted(overlap) for rev in (head, base)]
+    request = b"".join(os.fsencode(rev + ":" + path) + b"\0" for rev, path in keys)
+    data = git(root, "cat-file", "--batch", "-z", batch_input=request).stdout
+    blobs = {}
+    offset = 0
+    for key in keys:
+        end = data.find(b"\n", offset)
+        fields = data[offset:end].split()
+        if end < 0 or len(fields) != 3 or fields[1] != b"blob" or not fields[2].isdigit():
+            raise Blocked("base sync requires reviewed existing regular overlapping files")
+        offset = end + 1 + int(fields[2])
+        if data[offset:offset + 1] != b"\n":
+            raise Blocked("incomplete base sync blob")
+        blobs[key] = data[end + 1:offset]
+        offset += 1
+    if offset != len(data):
+        raise Blocked("unexpected base sync blob data")
+    return blobs
+
+
 def subprocess_bytes(root, revision, relative):
     result = subprocess.run(
         ["git", "show", revision + ":" + relative], cwd=root, capture_output=True
@@ -381,13 +399,13 @@ def subprocess_bytes(root, revision, relative):
 
 def managed_task_state(root: Path, name: str):
     """Check live Task/worktree ownership; callers bind the returned state to their save."""
-    state = load(root, Path(name).stem)[3]
+    primary, common, _, state = load(root, Path(name).stem)
     if (
         state["task_file"] != name
         or Path(state["worktree"]) != root
         or state["merged"] is not None
     ):
         raise ValueError("source write task/worktree is mismatched or merged")
-    if task_worktree(root, state) != root:
+    if local_checkout(primary, common, state, setup=True).root != root:
         raise ValueError("source write requires its managed worktree")
     return state

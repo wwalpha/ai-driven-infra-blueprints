@@ -277,8 +277,7 @@ def check_integration_failure_preserves_running_task(tmp_path):
     candidate = wt.FinalCandidate(tmp_path, tmp_path, task, text, "base", "head", frozenset({"file.txt"}), frozenset())
     with (
         patch.object(wt, "prepare_integration", return_value=candidate),
-        patch.object(wt, "changed_paths", return_value=set()),
-        patch.object(wt, "output", return_value="head"),
+        patch.object(worktree_state, "working_changes", return_value=frozenset()),
         patch.object(loop, "task_path", side_effect=ValueError("validation preflight failed")),
         patch.object(loop, "suspend_selected") as suspend_selected,
         patch.object(wt.tasks, "suspend") as suspend,
@@ -360,7 +359,7 @@ def check_cleanup_stops_before_removal(tmp_path, case):
         base="main",
         tip="tip",
         merged=None if case in {"unmerged", "cache_and_unmerged"} else "tip",
-        commit="tip",
+        commit="old" if case == "rewritten" else "tip",
         task_file="tasks/example.md",
     )
     for name in ("HEAD", "index"):
@@ -387,12 +386,21 @@ def check_cleanup_stops_before_removal(tmp_path, case):
         patch.object(worktree_state, "_repository_identity", return_value=(tmp_path, tmp_path / ".git")),
         patch.object(worktree_state, "task_git_directory", return_value=target),
         patch.object(
-            wt,
-            "task_worktree",
+            worktree_state,
+            "local_checkout",
             side_effect=wt.Blocked("locked worktree")
             if case in {"locked", "cache_and_locked"}
-            else None,
-            return_value=target,
+            else wt.Blocked("missing branch") if case == "missing_branch" else None,
+            return_value=worktree_state.LocalCheckout(
+                target,
+                "changed" if case in {"branch_changed", "cache_and_branch_changed"} else "tip",
+                frozenset(
+                    {"dirty"} if case == "dirty" else
+                    {".ruff_cache"} if case == "cache_symlink" else
+                    {"nested/.ruff_cache/entry", "outside.txt"} if case == "cache_and_dirty" else
+                    {"nested/.ruff_cache/entry"} if case == "cache_and_ignored" else set()
+                ),
+            ),
         ),
         patch.object(
             Path,
@@ -402,20 +410,7 @@ def check_cleanup_stops_before_removal(tmp_path, case):
             or is_symlink(path),
         ),
         patch.object(wt, "integration_task"),
-        patch.object(
-            wt, "output", side_effect=lambda root, *args: str(target)
-            if args[0] == "for-each-ref" else
-            "changed" if case in {"branch_changed", "cache_and_branch_changed"} else
-            (_ for _ in ()).throw(wt.Blocked("missing branch")) if case == "missing_branch" else "tip"
-        ),
-        patch.object(
-            wt,
-            "changed_paths",
-            return_value={"dirty"} if case == "dirty" else
-            {".ruff_cache"} if case == "cache_symlink" else
-            {"nested/.ruff_cache/entry", "outside.txt"} if case == "cache_and_dirty" else
-            {"nested/.ruff_cache/entry"} if case == "cache_and_ignored" else set(),
-        ),
+        patch.object(wt, "output", return_value=str(target)),
         patch.object(
             wt,
             "paths",
@@ -497,6 +492,25 @@ def check_ruff_cache_paths(ignored_cache):
             assert calls.call_count == 1
         with pytest.raises(wt.Blocked, match="HEAD changed"):
             worktree_state.working_changes(root, expected_head="stale")
+
+        # Base synchronization must preserve binary data and read multiple paths at once.
+        originals = {"追加 file.txt": b"\0first\nsecond", "nested/untracked file": b""}
+        for relative, raw in originals.items():
+            (root / relative).write_bytes(raw)
+        git(root, "add", "--", *originals)
+        first = git(root, "write-tree")
+        for relative, raw in originals.items():
+            (root / relative).write_bytes(raw + b"\xff")
+        git(root, "add", "--", *originals)
+        second = git(root, "write-tree")
+        with patch.object(worktree_state, "git", wraps=worktree_state.git) as calls:
+            blobs = worktree_state.sync_blobs(root, first, second, originals)
+            assert calls.call_count == 1
+        for relative, raw in originals.items():
+            assert blobs[first, relative] == raw
+            assert blobs[second, relative] == raw + b"\xff"
+        with pytest.raises(wt.Blocked, match="overlapping files"):
+            worktree_state.sync_blobs(root, head, second, originals)
 
 
 @pytest.mark.parametrize("command", ["cleanup", "finalize"])
@@ -988,14 +1002,15 @@ def check_pr_candidate_identity(tmp_path, change):
             return_value=(tmp_path, None, path, {} if change == "state" else state),
         ),
         patch.object(
-            wt,
-            "task_worktree",
+            pr, "_checkout",
             side_effect=wt.Blocked("worktree changed")
             if change in {"worktree", "operation", "repository", "redirect"}
             else None,
-            return_value=tmp_path,
+            return_value=worktree_state.LocalCheckout(
+                tmp_path, "other" if change == "head" else "candidate",
+                frozenset({"file.txt"} if change == "dirty" else set()),
+            ),
         ),
-        patch.object(wt, "base_worktree", return_value=tmp_path / "base"),
         patch.object(
             wt.tasks,
             "read_task_snapshot",
@@ -1003,20 +1018,8 @@ def check_pr_candidate_identity(tmp_path, change):
                 text=text + ("edit" if change == "task" else "")
             ),
         ) as snapshot,
-        patch.object(
-            wt,
-            "output",
-            side_effect=[
-                "other" if change == "head" else "candidate",
-                "other" if change == "base" else "base",
-            ],
-        ),
-        patch.object(
-            wt,
-            "changed_paths",
-            return_value={"file.txt"} if change == "dirty" else set(),
-        ),
-        patch.object(wt, "integration_task") as integration,
+        patch.object(worktree_state, "_task_history"),
+        patch.object(wt, "integration_task", wraps=wt.integration_task) as integration,
     ):
         if change in {"none", "base"}:
             assert pr.check_candidate(tmp_path, path, state) == (tmp_path, text)
@@ -1286,16 +1289,18 @@ def check_late_task_worktree_refusals(tmp_path, change):
     (directory / "gitdir").write_text(str(tmp_path if change == "backlink" else gitfile))
     if change == "locked":
         (directory / "locked").touch()
+    if change == "operation":
+        (directory / "MERGE_HEAD").touch()
     state = {"worktree": str(target), "branch": "codex/worktree/example"}
     ref = "refs/heads/codex/worktree/example"
     with (
         patch.object(worktree_state, "_repository_identity", return_value=(target, common)),
-        patch.object(worktree_state, "output", side_effect=[
-            str(directory), {"branch": "refs/heads/other", "detached": ""}.get(change, ref),
-            "head", "head",
-        ]),
-        patch.object(worktree_state, "idle_git", side_effect=wt.Blocked("operation in progress") if change == "operation" else None),
-        pytest.raises(wt.Blocked, match="branch changed|locked or mismatched|operation in progress"),
+        patch.object(worktree_state, "output", return_value="\n".join([
+            str(target), "false", str(common), str(directory),
+            *(str(directory / name) for name in worktree_state._OPERATIONS),
+            "head", "head", {"branch": "refs/heads/other", "detached": "HEAD"}.get(change, ref),
+        ])),
+        pytest.raises(wt.Blocked, match="branch changed|locked or mismatched|unfinished Git operation"),
     ):
         worktree_state.task_worktree(tmp_path, state)
 
@@ -1567,10 +1572,11 @@ def check_cleanup_operation_failure_retains_state(tmp_path, failure):
         patch.object(wt, "ancestor", return_value=True),
         patch.object(worktree_state, "_repository_identity", return_value=(tmp_path, tmp_path / ".git")),
         patch.object(worktree_state, "task_git_directory", return_value=directory),
-        patch.object(wt, "task_worktree", return_value=target),
+        patch.object(worktree_state, "local_checkout", return_value=worktree_state.LocalCheckout(
+            target, "tip", frozenset()
+        )),
         patch.object(wt, "integration_task"),
-        patch.object(wt, "output", side_effect=[str(target), "tip"]),
-        patch.object(wt, "changed_paths", return_value=set()),
+        patch.object(wt, "output", return_value=str(target)),
         patch.object(wt, "paths", return_value=set()),
         patch.object(
             wt, "branch_exists", side_effect=lambda *args: not trace.branch_removed
@@ -1740,22 +1746,13 @@ def check_pr_prepare_refuses_unvalidated_candidate(tmp_path, failure):
     if failure == "prior":
         state["prPublication"] = publication
     with (
-        patch.object(wt, "task_worktree", return_value=tmp_path),
+        patch.object(pr, "_checkout", return_value=worktree_state.LocalCheckout(
+            tmp_path, "other" if failure == "head" else "candidate",
+            frozenset({"dirty"} if failure == "dirty" else set()),
+        )),
         patch.object(wt, "integration_task"),
         patch.object(
             wt, "paths", return_value=set() if failure == "empty" else {"file.txt"}
-        ),
-        patch.object(
-            wt,
-            "output",
-            side_effect=[
-                "other" if failure == "head" else "candidate",
-                "other" if failure == "base" else "base",
-            ],
-        ),
-        patch.object(wt, "base_worktree", return_value=tmp_path / "base"),
-        patch.object(
-            wt, "changed_paths", return_value={"dirty"} if failure == "dirty" else set()
         ),
         patch.object(wt, "save") as save,
     ):
@@ -1953,12 +1950,9 @@ def check_pr_update_failure_retains_candidate(tmp_path, failure):
             return_value={"refs/heads/" + publication["head"]: "foreign"},
         ),
         patch.object(wt, "task_worktree", return_value=tmp_path),
-        patch.object(wt, "output", return_value="candidate"),
-        patch.object(
-            wt,
-            "changed_paths",
-            return_value={"file.txt"} if failure == "validated-edit" else set(),
-        ),
+        patch.object(pr, "_checkout", return_value=worktree_state.LocalCheckout(
+            tmp_path, "candidate", frozenset({"file.txt"} if failure == "validated-edit" else set()),
+        )),
         patch.object(
             wt.tasks, "read_task_snapshot", return_value=SimpleNamespace(text=text)
         ),

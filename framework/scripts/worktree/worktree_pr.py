@@ -113,10 +113,17 @@ def finalize(where, task_id, *, draft=False):
     return publish(root, path, state)
 
 
+def _checkout(root, state, common=None):
+    if common is None:
+        _, common = wt.worktree_state._repository_identity(root)
+    return wt.worktree_state.local_checkout(root, common, state)
+
+
 def prepare(root, path, state, base_commit, candidate):
     """Called only at the existing validated integration exit, under lifecycle_lock."""
-    target = wt.task_worktree(root, state)
-    wt.integration_task(target, state)
+    checkout = _checkout(root, state)
+    target = checkout.root
+    text = wt.integration_task(target, state, checkout=checkout)
     if not wt.paths(target, "diff", "--name-only", "-z", base_commit, candidate):
         raise wt.Blocked("no PR diff; empty PR publication refused")
     if (
@@ -124,11 +131,10 @@ def prepare(root, path, state, base_commit, candidate):
         or state["merged"]
         or candidate != state["tip"]
         or not state["verified"]
-        or wt.output(target, "rev-parse", "HEAD") != candidate
-        or wt.changed_paths(target)
+        or checkout.head != candidate
+        or checkout.changes
     ):
         raise wt.Blocked("PR candidate changed or is unverified; retain worktree")
-    text = tasks.read_task_snapshot(target, state["task_file"], live=True).text
     state["prPublication"] = dict(
         status="PREPARED",
         base=state["base"],
@@ -149,8 +155,9 @@ def check_candidate(root, path, state):
             "PR candidate, Task, lifecycle or local base changed; review required"
         )
     publication = state["prPublication"]
-    target = wt.task_worktree(root, state)
-    text = tasks.read_task_snapshot(target, state["task_file"], live=True).text
+    checkout = _checkout(root, state, current[1])
+    target = checkout.root
+    text = wt.integration_task(target, state, checkout=checkout)
     if (
         state.get("integrationMode") != "pr"
         or state["merged"]
@@ -159,14 +166,13 @@ def check_candidate(root, path, state):
         or state["tip"] != publication["candidate"]
         or publication["head"] != state["branch"]
         or publication["base"] != state["base"]
-        or wt.output(target, "rev-parse", "HEAD") != publication["candidate"]
-        or wt.changed_paths(target)
+        or checkout.head != publication["candidate"]
+        or checkout.changes
         or hashlib.sha256(text.encode("utf-8")).hexdigest() != publication["taskHash"]
     ):
         raise wt.Blocked(
             "PR candidate, Task, lifecycle or local base changed; review required"
         )
-    wt.integration_task(target, state, candidate_common=current[1])
     return target, text
 
 
@@ -580,14 +586,15 @@ def update_refs(target, publication):
     return base, refs.get("refs/heads/" + publication["head"])
 
 
-def update_snapshot(root, state, *, clean=True):
-    target = wt.task_worktree(root, state)
+def update_snapshot(root, state, *, clean=True, common=None):
+    checkout = _checkout(root, state, common)
+    target = checkout.root
     text = tasks.read_task_snapshot(target, state["task_file"], live=True).text
     if tasks.status(text) not in {"running", "completed"}:
         raise wt.Blocked("PR update requires a running/completed Task")
     if clean and (
-        wt.changed_paths(target)
-        or wt.output(target, "rev-parse", "HEAD") != state["prUpdate"]["candidate"]
+        checkout.changes
+        or checkout.head != state["prUpdate"]["candidate"]
         or state["tip"] != state["prUpdate"]["candidate"]
         or state["commit"] != state["prUpdate"]["candidate"]
         or not state["verified"]
@@ -620,9 +627,9 @@ def validate_snapshot(interpreter, environment, snapshot, task_file, base, head)
 
 def validate_update(where, task_id):
     """Validate a temporary integration without touching any registered worktree."""
-    root, _, path, state = wt.load(Path(where), task_id)
+    root, common, path, state = wt.load(Path(where), task_id)
     intent = state["prUpdate"]
-    target, text = update_snapshot(root, state)
+    target, text = update_snapshot(root, state, common=common)
     if intent["status"] != "PREPARED":
         raise wt.Blocked("PR update intent changed before validation")
     task_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -672,17 +679,17 @@ def validate_update(where, task_id):
             )
             raise error
         if (
-            wt.output(snapshot, "rev-parse", "HEAD") != commit
-            or wt.output(snapshot, "rev-parse", "HEAD^{tree}") != tree
-            or wt.changed_paths(snapshot)
+            wt.output(snapshot, "rev-parse", "HEAD", "HEAD^{tree}").splitlines() != [commit, tree]
+            or wt.worktree_state.working_changes(snapshot, expected_head=commit)
             or tasks.read_task_snapshot(snapshot, state["task_file"], live=True).text
             != text
         ):
             raise wt.Blocked("integration snapshot changed during validation")
     with wt.lifecycle_lock(root):
-        if wt.load(root, task_id)[3] != state:
+        current = wt.load(root, task_id)
+        if current[3] != state:
             raise wt.Blocked("PR update intent changed during validation")
-        _, current_text = update_snapshot(root, state)
+        _, current_text = update_snapshot(root, state, common=current[1])
         if current_text != text:
             raise wt.Blocked("PR update Task changed during validation")
         intent.update(
@@ -741,9 +748,11 @@ def sync_base(where, task_id, expected_base):
             raise wt.NeedsSync(current_base)
         baseline = (intent or {}).get("baselineBase", publication["baseCommit"])
         with wt.lifecycle_lock(root):
-            if wt.load(root, task_id)[3] != state:
+            current = wt.load(root, task_id)
+            if current[3] != state:
                 raise wt.Blocked("PR lifecycle changed before base sync")
-            target = wt.task_worktree(root, state)
+            checkout = _checkout(root, state, current[1])
+            target = checkout.root
             text = tasks.read_task_snapshot(target, state["task_file"], live=True).text
             if tasks.status(text) not in {"running", "completed"}:
                 raise wt.Blocked("remote base sync requires a running/completed Task")
@@ -775,10 +784,12 @@ def sync_base(where, task_id, expected_base):
                     raise wt.Blocked("remote base history changed during sync")
                 base = sync["base"]
             if sync is None:
-                if wt.output(target, "rev-parse", "HEAD") != state["tip"]:
+                if checkout.head != state["tip"]:
                     raise wt.Blocked("unexpected PR candidate commits; review required")
-                wt._prepare_commit(root, path, state, target, pr_update=True)
-            head = wt.output(target, "rev-parse", "HEAD")
+                local = wt.local_changes(root, current[1], state, checkout=checkout)
+                wt._prepare_commit(root, path, state, target, pr_update=True, local=local)
+                checkout = _checkout(root, state, current[1])
+            head = checkout.head
             if (
                 (head != state["tip"] and (not sync or sync["head"] != state["tip"]))
                 or (state["commit"] and not state["verified"])
@@ -845,13 +856,15 @@ def sync_base(where, task_id, expected_base):
                         "remote base merge needs conflict resolution; retain the merge, "
                         "resolve and commit it, then retry pr-sync-base"
                     )
-                head = wt.output(target, "rev-parse", "HEAD")
+            checkout = _checkout(root, state, current[1])
+            head = checkout.head
+            metadata = wt.output(target, "show", "-s", "--format=%T %P", head).split()
             if (
-                wt.output(target, "show", "-s", "--format=%P", head).split()
+                metadata[1:]
                 != [sync["head"], base]
                 or sync["tree"] is not None
-                and wt.output(target, "rev-parse", head + "^{tree}") != sync["tree"]
-                or wt.changed_paths(target)
+                and metadata[0] != sync["tree"]
+                or checkout.changes
                 or tasks.read_task_snapshot(target, state["task_file"], live=True).text
                 != text
             ):
@@ -965,12 +978,11 @@ def update(where, task_id):
                     "remote HEAD differs from the published HEAD; no update"
                 )
             with wt.lifecycle_lock(root):
-                if wt.load(root, task_id)[3] != state:
+                current = wt.load(root, task_id)
+                if current[3] != state:
                     raise wt.Blocked("PR lifecycle changed before update")
-                target = wt.task_worktree(root, state)
-                if wt.output(target, "rev-parse", "HEAD") == publication[
-                    "candidate"
-                ] and not wt.changed_paths(target):
+                checkout = _checkout(root, state, current[1])
+                if checkout.head == publication["candidate"] and not checkout.changes:
                     raise wt.Blocked("PR update requires a new descendant candidate")
                 if path.with_suffix(".setup-lock").exists():
                     raise wt.Blocked(
@@ -980,15 +992,14 @@ def update(where, task_id):
                     previousCandidate=publication["candidate"], status="PREPARING"
                 )
                 wt.save(path, state)
-        if intent["status"] == "VALIDATED":
-            target, text = update_snapshot(root, state)
-            if hashlib.sha256(text.encode("utf-8")).hexdigest() != intent["taskHash"]:
-                raise wt.Blocked("validated Task changed; validation cannot be reused")
+        reuse_validation = intent["status"] == "VALIDATED"
         if intent["status"] in {"PREPARING", "PREPARED"}:
             with wt.lifecycle_lock(root):
-                if wt.load(root, task_id)[3] != state:
+                current = wt.load(root, task_id)
+                if current[3] != state:
                     raise wt.Blocked("PR update lifecycle changed before preparation")
-                target = wt.task_worktree(root, state)
+                checkout = _checkout(root, state, current[1])
+                target = checkout.root
                 text = tasks.read_task_snapshot(
                     target, state["task_file"], live=True
                 ).text
@@ -996,8 +1007,8 @@ def update(where, task_id):
                     raise wt.Blocked(
                         "PR update requires a running/completed Task"
                     )
-                head_now = wt.output(target, "rev-parse", "HEAD")
-                changed = wt.changed_paths(target)
+                head_now = checkout.head
+                changed = checkout.changes
                 if (
                     intent["status"] == "PREPARING"
                     or changed
@@ -1005,7 +1016,8 @@ def update(where, task_id):
                 ):
                     if intent.get("pushConfirmed"):
                         raise wt.Blocked("published candidate changed after confirmation")
-                    wt._prepare_commit(root, path, state, target, pr_update=True)
+                    local = wt.local_changes(root, current[1], state, checkout=checkout)
+                    wt._prepare_commit(root, path, state, target, pr_update=True, local=local)
                     if state["tip"] == intent["previousCandidate"]:
                         raise wt.Blocked(
                             "PR update requires a new descendant candidate"
@@ -1055,6 +1067,8 @@ def update(where, task_id):
             publication = state["prPublication"]
             intent = state["prUpdate"]
         target, text = update_snapshot(root, state)
+        if reuse_validation and hashlib.sha256(text.encode("utf-8")).hexdigest() != intent["taskHash"]:
+            raise wt.Blocked("validated Task changed; validation cannot be reused")
         if (
             intent["status"] != "VALIDATED"
             or intent.get("validation") != "PASS"

@@ -37,11 +37,14 @@ def check_ownership(tmp_path, problem):
     elif problem == "owner":
         owner = tmp_path / "other"
     with (
-        patch.object(worktree_state, "load", return_value=(None, None, None, state)),
-        patch.object(worktree_state, "task_worktree", return_value=owner),
+        patch.object(worktree_state, "load", return_value=(tmp_path, tmp_path / ".git", None, state)),
+        patch.object(worktree_state, "local_checkout", return_value=worktree_state.LocalCheckout(
+            owner, "head", frozenset()
+        )) as inspect_checkout,
     ):
         if problem == "none":
             assert worktree_state.managed_task_state(tmp_path, name) is state
+            inspect_checkout.assert_called_once_with(tmp_path, tmp_path / ".git", state, setup=True)
         else:
             with pytest.raises(ValueError):
                 worktree_state.managed_task_state(tmp_path, name)
