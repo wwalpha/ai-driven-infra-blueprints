@@ -35,12 +35,15 @@ own publication checks; this is no continuous concurrent-edit guarantee.
 
 ## Workflow selection
 
+Select the Skill **before searching project data**. Open its known path `.agents/skills/<skill>/SKILL.md` directly. For a scoped lookup, the first Model content read is a targeted query from the selected prompt. Do not start with repository listings, recursive searches or full properties dumps. If the entry is unknown, list only `model/<environment>/<target-directory>/*.properties`. Batch independent reads in one tool call and reuse their output.
+
 Select from the Human's request before loading a prompt. IaC-only work loads implement without reading `05_update.md`. Model design changes cannot be performed by implement. Retain update branches and AWS authorization boundaries.
 
 | Request | Skill |
 | --- | --- |
 | Implement IaC from approved Model | implement |
 | Correct IaC without changing Model, including Model/IaC mismatches on the IaC side | implement |
+| Change Model and IaC locally without AWS | update Model-only first, then stop. Implement requires a separate request against the approved Model |
 | Change Model design values | applicable update branch |
 | Regenerate Markdown/JSON after a Framework display change with unchanged Models | service-scoped `migration` with exact generated outputs in Modified files and Allowed paths |
 | Reflect an explicitly requested Model change into IaC and AWS | update infrastructure branch |

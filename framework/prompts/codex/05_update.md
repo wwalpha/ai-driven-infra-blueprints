@@ -8,16 +8,13 @@ Model correction does not require the old Model to be valid or unchanged. IMPORT
 
 [Service Model sources](../../rules/model-templates.md) define environment-specific
 properties as authority. Read with `model.sources.load_model`; use
-`python3 -B framework/scripts/model/cli.py trace <service.properties> <key>` to locate exact source bytes.
-Use `python3 -B framework/scripts/model/cli.py find <service.properties> <short-or-formal-name> --property --limit 5` for property discovery. For example, pass `MaxWorkers` directly or `RetentionInDays --property --limit 1` for the first match. The result includes resource identity, matching row keys, values and source lines. Check `total` (matching rows) and use `--offset` for additional pages. Confirm the intended type and resource before editing.
+`python3 -B framework/scripts/model/cli.py trace <service.properties> <key>` only for unresolved source locations or derived origins.
+**Scoped lookup order** (repository root). Use `python3 -B framework/scripts/model/cli.py` with the arguments below. Batch independent reads together. Scope discovery to the target entry, for example `security-group.properties` for EC2 security groups. Do not use recursive content searches, full Model dumps or parent-directory scans for discovery.
 
-Use `python3 -B framework/scripts/model/cli.py resource <service.properties> <logicalId> --identity-only` to map a reference to a CloudFormation resource without expanding its children. Identify the service from target entry filenames, for example `security-group.properties` for EC2 security groups. Avoid broad repository searches. Read long required texts in consecutive ranges.
-
-For targeted reads, run `python3 -B framework/scripts/model/cli.py resource <service.properties> <local-selector> --property '<formal-property>'` (repeat the flag for related fields). Use the exact full property, including array markers, from the target Model. The result includes source paths, lines, resource identity and matching rows. Use `trace` directly for a known key or derived origin. Avoid redundant reads when the source line and value are already present. Expand to the unfiltered group for required context or validation. Limit discovery to relevant repository paths. Avoid parent-directory searches.
-
-For CloudFormation run `python3 -B framework/scripts/model/cli.py template-users infra/cloudformation/templates/<alias>/<file>.yaml` from the repository root (omit the alias segment for unaliased targets). Use the returned parameter paths directly. An empty list means no declared match. Confirm missing mappings before proceeding. This read does not evaluate conditions or grant write access.
-
-For each target, use `python3 -B framework/scripts/model/cli.py find <service.properties> '<selector>' --limit 5` and confirm the local resource type and logicalId before selecting a group. Never carry resource or row numbers across environments. Report the resource, property, traced source path and line, and affected generated paths together. Determine outputs from generation rules and incoming references.
+1. Choose one starting query per target. For a property use `find <entry> <short-name> --property --limit 5` (use 1 for a requested first match). For a resource name or CloudFormation Resources key use `find <entry> <name> --limit 5` without the property flag. Check total and use `--offset` for further pages. Confirm type and identity independently in each environment.
+2. Reuse returned values and source locations. Query missing fields together with `resource <entry> <local-selector> --property '<formal-property>'`, repeating the flag for related fields. Preserve array markers such as `EC2.SecurityGroup.SecurityGroupEgress[].FromPort`. Resolve referenced logical IDs with `resource <entry> <logicalId> --identity-only`. Never transfer numbers across environments.
+3. For shared CloudFormation IaC, use `template-users infra/cloudformation/templates/<alias>/<file>.yaml` (omit alias when absent). Use its parameter paths directly and read only the relevant template blocks. Confirm missing mappings. Check conditions and effective values separately.
+4. Stop discovery once evidence is sufficient. Report the resource, property, source path and line and applicable generated paths. Expand only for missing dependencies or required checks. Read-only advice does not establish formal validation or authorize edits.
 
 For a local Model and IaC request without AWS access, finish the explicitly requested Model-only correction first. Report the approved design scope and remaining IaC work. Stop at the Task boundary. A separately requested [implement](03_implement.md) Task compares the approved Model with IaC and runs local static checks. Do not select the infrastructure update branch or deploy.
 
@@ -226,7 +223,7 @@ For naming rules, additionally read only service files corresponding to target r
 
 Update design inputs are only authoritative model properties. Do not read generated Markdown bodies or generated JSON artifacts as input at start, IaC generation, or reference resolution. `cloudformation-stacks.md` is also a generated artifact. Use `desired.row.*.document` for JSON bodies. Full 03/04 prompt reads are unnecessary; follow this prompt for Update procedures and existing rules above for common contracts. Generation and observation synchronization validate and save Markdown/JSON before the final local loop.
 
-For limited resources, use existing partial reading for both single files and split entry indexes. Selectors require exact resource number or logicalId matches; stop if unmatched/ambiguous.
+When required group context is missing from scoped lookup, use existing partial reading for both single files and split entry indexes. Selectors require exact resource number or logicalId matches; stop if unmatched/ambiguous.
 
 ```console
 python3 -B framework/scripts/model/cli.py resource model/<environment>/<target-directory>/<service-id>.properties <resource-selector>

@@ -5,13 +5,16 @@ description: Use for explicit Model changes, Model-only operations, or reflectin
 
 Select the workflow using [Workflow selection](../../../framework/rules/task-contract.md#workflow-selection).
 
+**Before any Model or IaC search**, read Common update authority and the selected branch below together. For local Model + IaC without AWS, select ordinary Model-only correction first. Stop before a separate implement Task.
+
+For a scoped property use this order after the required reads.
+
+1. Query the selected entry directly with `python3 -B framework/scripts/model/cli.py find <service.properties> <short-name> --property --limit 1`. Use the returned total, identity, path, line and value. Page when needed.
+2. Request only missing evidence. Use `incoming <service.properties> <fixed-number>` for consumers and `template-users <template-path>` for shared IaC. Batch independent reads. A Model-only lookup needs no IaC scan.
+3. Stop when the requested evidence is complete. Never follow a successful lookup with a whole-file dump, repeated trace, help tour or repository search. A read-only consultation ends with the findings. Preserve every required check for actual changes and formal validation.
+
 [Service Model source authority](../../../framework/rules/model-templates.md) applies.
-Without AWS, Model and IaC changes are separate Tasks (Model-only first).
-For one property, start with `python3 -B framework/scripts/model/cli.py find <service.properties> <short-name> --property --limit 1`.
-Check total and identity. This includes the source line and current value. Skip redundant
-`read`, `list` and `trace` calls for the same evidence. Use `template-users` for shared IaC.
-Keep all required section reads for the selected phase.
-Inspect environment-specific properties; use `model.sources.edit_base` for an invalid repair baseline and validate the corrected candidate through `model.sources.load_model`. Use
+Inspect environment-specific properties; use `model.sources.edit_base` for an invalid repair baseline and validate the corrected candidate through `model.sources.load_model`. For a missing source location only, use
 `python3 -B framework/scripts/model/cli.py trace <service.properties> <key>`. Edit desired/display/reference keys
 only within the selected Task; authorized observations change only the selected
 `observed.row.<id>.value`. Record the entry and actual parts, required incoming
