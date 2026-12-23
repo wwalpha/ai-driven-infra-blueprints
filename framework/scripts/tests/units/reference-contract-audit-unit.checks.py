@@ -965,6 +965,43 @@ INVENTORY = json.loads(
 )["resources"]
 
 
+def endpoint_reference(kind, attribute):
+    return reference(kind.replace(".", "_") + "_001", attribute)
+
+
+def endpoint_model(owner, resources):
+    values = {}
+    for index, (kind, fields) in enumerate(resources.items(), 1):
+        rows = [
+            (
+                key,
+                "`" + (value if isinstance(value, str) else json.dumps(value)) + "`",
+                "設定値",
+            )
+            for key, value in fields.items()
+        ]
+        item = model(
+            owner,
+            kind,
+            fields.get("Name", kind),
+            rows,
+            logical_id=kind.split(".")[1],
+        )
+        for key, value in item.items():
+            if key.startswith(
+                ("desired.resource.", "desired.row.", "display.resource.")
+            ):
+                key = key.replace(".001.", f".{index:03d}.").replace(
+                    ".001-", f".{index:03d}-"
+                )
+            values[key] = value
+    values["desired.service.identity.lastAllocated"] = json.dumps(
+        dict.fromkeys(resources, 1)
+    )
+    values[f"desired.service.{owner}.ownedCatalogResourceTypes"] = ",".join(resources)
+    return values
+
+
 def test_privatelink_model_chain(models):
     """Validate CREATE placement and render linked ELB and EC2 properties without physical ARNs."""
     elb = "elastic-load-balancing-v2"
@@ -976,47 +1013,8 @@ def test_privatelink_model_chain(models):
     directory = models / "model/qa/team"
     write_model(directory / "cloudformation-stacks.properties", STACK_VALUES)
 
-    def ref(kind, attribute):
-        return reference(kind.replace(".", "_") + "_001", attribute)
-
-    def create(owner, resources):
-        values = {}
-        for index, (kind, fields) in enumerate(resources.items(), 1):
-            rows = [
-                (
-                    key,
-                    "`"
-                    + (value if isinstance(value, str) else json.dumps(value))
-                    + "`",
-                    "設定値",
-                )
-                for key, value in fields.items()
-            ]
-            item = model(
-                owner,
-                kind,
-                fields.get("Name", kind),
-                rows,
-                logical_id=kind.split(".")[1],
-            )
-            for key, value in item.items():
-                if key.startswith(
-                    ("desired.resource.", "desired.row.", "display.resource.")
-                ):
-                    key = key.replace(".001.", f".{index:03d}.").replace(
-                        ".001-", f".{index:03d}-"
-                    )
-                values[key] = value
-        values["desired.service.identity.lastAllocated"] = json.dumps(
-            dict.fromkeys(resources, 1)
-        )
-        values[f"desired.service.{owner}.ownedCatalogResourceTypes"] = ",".join(
-            resources
-        )
-        return values
-
-    balancer = ref(lb, "LoadBalancerArn")
-    network = create(
+    balancer = endpoint_reference(lb, "LoadBalancerArn")
+    network = endpoint_model(
         elb,
         {
             lb: dict(
@@ -1033,13 +1031,16 @@ def test_privatelink_model_chain(models):
                 Protocol="TCP",
                 Port=443,
                 DefaultActions=[
-                    {"Type": "forward", "TargetGroupArn": ref(tg, "TargetGroupArn")}
+                    {
+                        "Type": "forward",
+                        "TargetGroupArn": endpoint_reference(tg, "TargetGroupArn"),
+                    }
                 ],
             ),
         },
     )
-    endpoint = ref(service, "ServiceId")
-    access = create(
+    endpoint = endpoint_reference(service, "ServiceId")
+    access = endpoint_model(
         "ec2",
         {
             service: dict(
