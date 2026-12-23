@@ -129,6 +129,7 @@ def check_ambiguous_short_field(tmp_path, capsys):
     _, paths = parameter_fixture(tmp_path)
     model = paths["preview"]
     values = dict(load_model(model).authoritative)
+    values["desired.resource.017.cfn-logicalId"] = "cfn-stack-app-dev-network-Vpc"
     values["desired.row.017-004.property"] = "EC2.VPC.Outer.Enabled"
     values["desired.row.017-005.property"] = "EC2.VPC.Other.Enabled"
     values["desired.row.017-005.value"] = "`false`"
@@ -142,6 +143,11 @@ def check_ambiguous_short_field(tmp_path, capsys):
     records = json.loads(capsys.readouterr().out)
     assert records["desired.row.017-005.value"][2] == "`false`"
     assert "desired.row.017-004.value" not in records
+    for key in ("Vp", "VpcAlias", "vpc"):
+        assert cli_main(["resource", str(model), f"cfn:{key}", "--identity-only"]) == 1
+        assert "found 0" in capsys.readouterr().err
+    assert cli_main(["resource", str(model), "cfn:Vpc", "--property", "EC2.VPC.Other.Enabled"]) == 0
+    assert json.loads(capsys.readouterr().out) == records
 
 
 def check_cli_entrypoints(capsys):

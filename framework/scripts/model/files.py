@@ -126,6 +126,20 @@ def _group_keys(values, resources, matches, scope, *, validate_only=False):
     return {key for key in values if key.startswith(prefixes)}
 
 
+def _read_number(resources, selector):
+    """Resolve a CloudFormation key only for read projections, never for edits."""
+    if not selector.startswith("cfn:"):
+        return _resource_number(resources, selector)
+    key = selector[4:]
+    matches = [
+        number for number, resource in resources.items()
+        if key and resource.get("cfn-logicalId", "").rsplit("-", 1)[-1] == key
+    ]
+    if len(matches) != 1:
+        raise ValueError(f"expected one CloudFormation key {key!r}, found {len(matches)}")
+    return matches[0]
+
+
 @input_scope
 def read_resource(model_path: Path, selector: str) -> dict[str, tuple[Path, int, str]]:
     """Return selected group keys with source locations/values; expansion errors propagate."""
@@ -140,7 +154,7 @@ def read_resources(
     owner = _imports_model_format.owner
     loaded = load_model(model_path.absolute())
     resources = dict(entries(loaded.values, "desired.resource."))
-    numbers = [_resource_number(resources, selector) for selector in selectors]
+    numbers = [_read_number(resources, selector) for selector in selectors]
     keys = _group_keys(
         loaded.values, resources, numbers, loaded.scope, validate_only=bool(fields) or identity_only
     )

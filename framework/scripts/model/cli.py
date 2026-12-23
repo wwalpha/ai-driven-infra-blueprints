@@ -110,6 +110,7 @@ def main(argv=None):
         command.add_argument("model", type=Path)
         command.add_argument("selector", nargs="+" if name == "resource" else None)
         if name == "resource":
+            command.description = "Select by entry number, typed logicalId or cfn:<exact-Resources-key>."
             projection = command.add_mutually_exclusive_group()
             projection.add_argument(
                 "--identity-only", action="store_true",

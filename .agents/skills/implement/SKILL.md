@@ -9,7 +9,7 @@ After the prompt, batch independent reads by dependency. For a scoped CloudForma
 
 1. Select by **field** or **resource name** using `python3 -B framework/scripts/model/cli.py`. Batch independent targets. Use the target service entry directly when known.
    - First or unique property: `find <entry> <field> --property --limit 1`. Check total, type and CloudFormation identity. Page when necessary. Reuse returned values and locations. Never fetch them again.
-   - Named resource: `find <entry> <Resources-key> --limit 5` **without** `--property`. From the matching `desired.resource.<number>.cfn-logicalId` take the local number. Use `resource <entry> <number> --property <field>` for the requested values, repeating the flag for multiple fields. Example: `--property State` resolves the actual Model spelling even when an AWS service name differs from its namespace.
+   - Named CloudFormation resource: go directly to `resource <entry> cfn:<Resources-key> --property <field>` in each environment. Repeat the flag for multiple fields. This exact key selects one resource and returns its identity and values together. Skip name searches. Never pool substring matches such as a key and its alias.
    - Do not guess prefixes, array markers or optional fields. If a leaf is ambiguous, use the exact formal path from the Model. Confirm each environment independently.
 2. Batch `template-users <template-path>`, the relevant IaC block and any returned references with `resource <entry> <typed-logicalId> --identity-only` in their own environments. Stop read-only discovery when the comparison is supported. Do not repeat queries, expand groups unnecessarily or run formal completion steps for advice alone. Preserve the full preflight and static checks for formal implementation.
 
