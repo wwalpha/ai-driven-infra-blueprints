@@ -1,6 +1,12 @@
 """Static SQS comparison methods; container rules include their recursive contents."""
 
-from comparison.methods import properties
+from dataclasses import replace
+from functools import partial
+
+from comparison.contracts import compare_producer_forms
+from comparison.methods import REFERENCE, properties
+
+from .references import REFERENCES
 
 RULES = {
     "SQS.Queue": properties(
@@ -16,7 +22,6 @@ RULES = {
             FifoQueue
             FifoThroughputLimit
             KmsDataKeyReusePeriodSeconds
-            KmsMasterKeyId
             MaximumMessageSize
             MessageRetentionPeriod
             QueueName
@@ -42,3 +47,9 @@ RULES = {
         """,
     ),
 }
+
+RULES["SQS.Queue"]["KmsMasterKeyId"] = replace(
+    REFERENCE,
+    forms=REFERENCES.format_limits["SQS.Queue.KmsMasterKeyId"],
+    form_compare=partial(compare_producer_forms, "KMS.Key"),
+)

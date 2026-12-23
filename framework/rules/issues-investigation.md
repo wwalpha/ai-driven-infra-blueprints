@@ -427,7 +427,25 @@ Desired properties are authoritative. Do not use observed/generated Markdown bod
 
 Supported scope: literals, values with confirmed schema types, nested objects/ordered arrays, JSON documents/policies, Ref/GetAtt resource identities and attributes, parameters/defaults, Condition/If/Equals/And/Or/Not, parameter/pseudo-only Sub/Join, Select/Split/FindInMap, formal independent children, and inline children with unique parent Refs. Retain formal conversion of model `.Name` to Name tags and exclusions such as S3.Region/identifier outputs. Unselected settings present only in IaC are not violations. Tag arrays use formal key matching. IAM policy Statement arrays and ManagedPolicy role attachments compare without order while retaining duplicates; other arrays retain order and duplicates. ManagedPolicy Roles includes proven attachments through same-stack Role.ManagedPolicyArns. CodeBuild environment references require the explicit variable Type and a supported producer contract; secret selectors and KMS aliases retain their identity. Compare the whole object/document when specified as a whole.
 
-The repaired local KMS comparison contracts are limited to Athena WorkGroup result encryption
+For formal references, validate the receiving leaf, Producer type, unique active Stack
+mapping and Ref/GetAtt return attribute. The same symbolic Resource and permitted
+attribute suffice without a physical ARN. Apply this to DataZone domain and blueprint
+roles, Connection access and Glue role/KMS/network fields, and LakeFormation admins.
+Keep unresolved leaf paths and reasons, IMPORT handoff states and independent sibling
+differences. Retain masking for dynamic secret references.
+
+ProjectProfile EnvironmentConfigurations may use explicit nested projections for
+multiple parents. Flat ParameterOverrides require one parent Name, a Name per child,
+complete selected columns and consistent Model numbering. Keep duplicate names,
+order, counts and omitted optional fields. Ambiguous membership stays uncompared.
+Never derive membership from IaC or persist comparison indexes.
+
+For SQS Queue KmsMasterKeyId distinguish KeyId, KeyArn, AliasName and AliasArn.
+Resolve ImportValue through one active Export in scope using each Stack's own
+parameters and Conditions, then evaluate Output.Value (KMS Key Ref returns KeyId).
+An Export name alone cannot establish identity.
+
+Other local KMS comparison contracts include Athena WorkGroup result encryption
 (`KeyArn`, `KeyId`, or `AliasName`), Logs LogGroup `KmsKeyId`, Glue SecurityConfiguration S3/CloudWatch
 `KmsKeyArn`, and CodePipeline ArtifactStore encryption key ID (the latter three accept
 `AliasArn` only). Check both Model and IaC forms before comparing values. A prohibited
@@ -454,11 +472,13 @@ Keep the comparison categories distinct: `deferred` means reference comparison i
 
 Invalid identifiers/contracts retain their existing uncompared/error classification; they are not normal waits. All six record categories (`matched`, `difference`, `deferred`, `uncompared`, `error`, `excluded`) remain in the v6 artifact and record counts. Only difference/uncompared/error records enter `iac_issues` and Issue category counts; deferred/excluded records have no Issue ID. `iac_status` priority is error → partial (uncompared or deferred) → differences → complete match → no compared records. Deferred is partial, never matched or complete. `pending_deploy` requires no comparison at present: it contributes neither uncompared/deferred nor partial/repair-required status; excluded-only scope is no compared records, not equality.
 
+Only catalog-confirmed API-only `Macie.ClassificationJob` is explicitly excluded from CloudFormation comparison with reason `CloudFormation非対応のAPI専用Resource`. Count these resources separately from PENDING_DEPLOY in Markdown and retain each in excluded detail without Issue ID or repair action. Exclusions alone give no compared records. Implementation, AWS existence and settings remain unverified. Retain API schema/catalog, required properties, identity, naming, references, bucketDefinitions/S3, scheduleFrequency and Markdown integrity validation. Keep lint not_applicable. Preserve other API and unsupported type classifications.
+
 Normal Markdown shows `PENDING_DEPLOY（比較対象外）` as a dedicated count, separate from the Issue category `CFn非対応・比較対象外`; it omits these excluded records' causes and details. Deduplicate parent/child propagation by consumer service/resource and structured cause for this count; raw excluded record counts remain separate. Retrieve retained causes through `detail --section iac --record-category excluded`; use `--record-category deferred` for deferred records. These record filters cannot be combined with Issue category/ID filters. Deferred/excluded alone do not create ordinary issues or fail scan validation; retain independent ordinary diagnostics, unverified scope and processing errors.
 
 ## IaC report grouping and publication
 
-Aggregation runs once over finished comparison records, using dictionaries and deterministic keys. A missing file groups by environment/target, structured cause kind, missing path, and action. Direct missing-template diagnostics and propagated `export-search-incomplete` metadata share that action; these prove comparison search interruption, not direct producer/consumer dependency. Different missing inputs remain separate. Selected direct setting differences group by template, Stack, service/resource/property, difference kind, and response; uncertainty is never merged by prose similarity. Proven missing-template/parameter input actions retain 要対応 / 入力修正; missing inputs that only interrupt reference search remain 比較未完了, without confirming a setting difference. A shared missing-input group retains the direct proven action when it also has unresolved dependent members. Condition-disabled CREATE with unconfirmed design intent remains 要判断. Unresolved Export/Import remains 比較未完了, processing failures remain 処理エラー and unknown difference causes remain 原因未確定; do not promote every difference record to 要修正. CFn非対応・比較対象外 remains unchanged. Investigation statuses and unresolved members do not establish equality or completion.
+Aggregation runs once over finished comparison records, using dictionaries and deterministic keys. A missing file groups by environment/target, structured cause kind, missing path, and action. Direct missing-template diagnostics and propagated `export-search-incomplete` metadata share that action; these prove comparison search interruption, not direct producer/consumer dependency. Different missing inputs remain separate. Selected direct setting differences group by template, Stack, service/resource/property, difference kind, and response; uncertainty is never merged by prose similarity. Proven missing-template/parameter input actions retain 要対応 / 入力修正; missing inputs that only interrupt reference search remain 比較未完了, without confirming a setting difference. A shared missing-input group retains the direct proven action when it also has unresolved dependent members. Condition-disabled CREATE with unconfirmed design intent remains 要判断. Unresolved Export/Import remains 比較未完了, processing failures remain 処理エラー and unknown difference causes remain 原因未確定; do not promote every difference record to 要修正. CFn非対応・比較対象外 remains available for other unsupported resources. Investigation statuses and unresolved members do not establish equality or completion.
 
 All comparison records (including matched/excluded), unchanged `iac_key` identities, masked field-display information and deterministic Issue-to-record membership belong to the execution's temporary artifact outside the repository. `iac_issues[].members` indexes the original `iac` list. `detail` retrieves category/Issue filters before offset/limit pagination without source reads or comparison. No persistent sidecar, embedded JSON, record restoration, old-result merge, or Markdown digest check.
 

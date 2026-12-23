@@ -1,9 +1,57 @@
 """Static DataZone comparison methods; container rules include their recursive contents."""
 
+from collections import Counter
+
 from comparison.contracts import ResourceContract
 from comparison.methods import properties
+from utils.comparison_rows import Unresolved
 
 from .references import grant_row_contexts
+
+
+def profile_rows(rows, *, index_rows):
+    """Only number flat overrides when one required parent and full columns prove membership."""
+    kind = "DataZone.ProjectProfile"
+    root = kind + ".EnvironmentConfigurations"
+    parent = root + "[]."
+    child = parent + "ConfigurationParameters.ParameterOverrides[]."
+    selected = [(rid, row) for rid, row in rows if row["property"].startswith(root)]
+    counts = Counter(row["property"] for _, row in selected)
+    if not any(prop.startswith(child) for prop in counts):
+        return rows
+
+    reason = f"array membership unresolved: {child}Name; "
+    if counts[parent + "Name"] != 1:
+        raise Unresolved(reason + "exactly one parent Name required for flat overrides")
+    size = counts[child + "Name"]
+    if not size or len(dict(selected)) != len(selected):
+        raise Unresolved(
+            reason + "unique row identities and an override Name per element required"
+        )
+    for prop, count in counts.items():
+        if not prop.startswith(parent) or count != (
+            size if prop.startswith(child) else 1
+        ):
+            raise Unresolved(reason + f"mixed membership or omitted fields at {prop}")
+    # Check the existing Model numbering against independent cardinalities. Never
+    # use IaC, values of Name, or display comments to select a parent.
+    indexed = index_rows(
+        [[rid, row["property"], row["value"], ""] for rid, row in sorted(selected)],
+        kind,
+    )
+    paths = {rid: path for rid, path, _, _ in indexed}
+    expected = {
+        prop.replace("[]", "[1]", 1).replace("[]", f"[{number}]")
+        for prop, count in counts.items()
+        for number in range(1, count + 1)
+    }
+    if set(paths.values()) != expected or len(paths) != len(selected):
+        raise Unresolved(reason + "override columns do not identify complete elements")
+    return [
+        (rid, dict(row, property=paths[rid]) if rid in paths else row)
+        for rid, row in rows
+    ]
+
 
 RULES = {
     "DataZone.Connection": properties(
@@ -335,6 +383,9 @@ RULES = {
         """,
     ),
     "DataZone.ProjectProfile": properties(
+        resource=ResourceContract(
+            prepare_rows=profile_rows, deferred_rows="EnvironmentConfigurations"
+        ),
         objects="""
             EnvironmentConfigurations[]
             EnvironmentConfigurations[].AwsAccount

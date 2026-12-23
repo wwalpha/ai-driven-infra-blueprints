@@ -47,7 +47,31 @@ REFERENCES = ReferenceTables(
             {"id": r"dzd[-_][a-zA-Z0-9_-]{1,36}"},
         ),
     },
+    local_comparison={
+        "DataZone.Domain.DomainExecutionRole": {"IAM.Role": ("Arn",)},
+        "DataZone.Domain.ServiceRole": {"IAM.Role": ("Arn",)},
+        "DataZone.EnvironmentBlueprintConfiguration.ProvisioningRoleArn": {
+            "IAM.Role": ("Arn",)
+        },
+        "DataZone.EnvironmentBlueprintConfiguration.ManageAccessRoleArn": {
+            "IAM.Role": ("Arn",)
+        },
+        "DataZone.Connection.AwsLocation.AccessRole": {"IAM.Role": ("Arn",)},
+        "DataZone.Connection.Props.GlueProperties.GlueConnectionInput.ConnectionProperties.ROLE_ARN": {
+            "IAM.Role": ("Arn",)
+        },
+        "DataZone.Connection.Props.GlueProperties.GlueConnectionInput.AuthenticationConfiguration.KmsKeyArn": {
+            "KMS.Key": ("Arn",)
+        },
+        "DataZone.Connection.Props.GlueProperties.GlueConnectionInput.PhysicalConnectionRequirements.SecurityGroupIdList[]": {
+            "EC2.SecurityGroup": ("GroupId",)
+        },
+    },
     reference_properties={
+        "DataZone.Connection.Props.GlueProperties.GlueConnectionInput.PhysicalConnectionRequirements.SubnetId": (
+            "EC2.Subnet",
+            "SubnetId",
+        ),
         "DataZone.Connection.Props.IamProperties.RoleArn": ("IAM.Role", "Arn"),
         "DataZone.Connection.DomainIdentifier": ("DataZone.Domain", "Id"),
         "DataZone.Connection.ProjectIdentifier": ("DataZone.Project", "Id"),

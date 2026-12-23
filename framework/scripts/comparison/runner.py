@@ -216,12 +216,15 @@ class Comparison(Inputs):
                         kind in self.catalog.api_schemas
                         and not self.catalog.api_schemas[kind].get("cloudFormationType")
                     ):
+                        excluded = kind == "Macie.ClassificationJob"
                         self.record(
-                            "uncompared",
+                            "excluded" if excluded else "uncompared",
                             service,
                             identity,
                             "*",
-                            "CloudFormation unsupported; outside CFn comparison; API implementation status unverified",
+                            "CloudFormation非対応のAPI専用Resource"
+                            if excluded
+                            else "CloudFormation unsupported; outside CFn comparison; API implementation status unverified",
                             cause={
                                 "kind": "cloudformation-unsupported",
                                 "resource_type": kind,

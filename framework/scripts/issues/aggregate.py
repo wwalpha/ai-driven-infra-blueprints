@@ -23,6 +23,15 @@ MAX_EXAMPLES = 10
 MAX_FIELDS = 10
 
 
+def api_only_count(records):
+    return sum(
+        item["category"] == "excluded"
+        and (item.get("cause") or {}).get("kind") == "cloudformation-unsupported"
+        and item["cause"].get("resource_type") == "Macie.ClassificationJob"
+        for item in records
+    )
+
+
 def pending_deploy_count(records):
     # Parent/child propagation of one property cause is one exclusion.
     return len(
@@ -616,6 +625,7 @@ def iac_summary(
         categories=counts,
         record_count=len(records),
         records=raw,
+        **({"api_only_excluded": count} if (count := api_only_count(records)) else {}),
         pending_deploy_excluded=pending_deploy_count(records),
         comparison_incomplete=any(
             item.get("comparison_incomplete") for item in records

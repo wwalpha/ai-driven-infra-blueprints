@@ -12,6 +12,12 @@ REFERENCES = ReferenceTables(
     getatt_attributes={
         "SQS.Queue": {"QueueName"},
     },
+    import_properties={
+        "SQS.Queue.KmsMasterKeyId": (("KMS.Key", "KMS.Alias"), None),
+    },
+    format_limits={
+        "SQS.Queue.KmsMasterKeyId": {"KeyId", "KeyArn", "AliasName", "AliasArn"},
+    },
     reference_properties={
         "SQS.Queue.RedrivePolicy.deadLetterTargetArn": ("SQS.Queue", "Arn"),
         "SQS.QueuePolicy.Queues[]": ("SQS.Queue", "QueueUrl"),

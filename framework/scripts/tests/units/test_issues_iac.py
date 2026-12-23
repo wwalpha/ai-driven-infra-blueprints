@@ -20,6 +20,7 @@ import utils.json_format as _imports_utils_json_format
 from comparison.evaluation import project_actual
 from comparison.methods import compare_values, keyed
 from comparison.result import redacted, value_differences
+from comparison.rows import validated_rows
 from comparison.values import PreparedValue, desired_value
 from design.catalog import DesignSchemaCatalog
 from issues.inputs import Comparison as IssueComparison
@@ -32,7 +33,8 @@ from support.fixture_cases import load_case
 from support.pytest_cli import run
 from support.regression_cases import case_ids
 from utils.cloudformation.inputs import Blocked
-from utils.iac_values import Expression, ResourceReference, same
+from utils.comparison_rows import Unresolved, project, put_row
+from utils.iac_values import Expression, ResourceReference, same, selected_same
 
 KMS_FORMS = {
     kind + "." + path: forms
@@ -2475,11 +2477,11 @@ def test_api_managed_resource_remains_unverified_in_cloudformation_comparison():
     unittest.TestCase().assertEqual(
         results[0][0][:5],
         (
-            "uncompared",
+            "excluded",
             "macie",
             "001",
             "*",
-            "CloudFormation unsupported; outside CFn comparison; API implementation status unverified",
+            "CloudFormation非対応のAPI専用Resource",
         ),
     )
 
@@ -2613,6 +2615,8 @@ def reference_comparison(root):
     comparison.resources, comparison.rows, comparison.models = {}, {}, {}
     definitions = {}
     specifications = [
+        ("iam", "001", "IAM.Role", "Role", {}),
+        ("iam", "002", "IAM.Role", "OtherRole", {}),
         ("kms", "001", "KMS.Key", "Key", {}),
         (
             "kms",
@@ -2644,7 +2648,7 @@ def reference_comparison(root):
         logical_id = (
             kind.replace(".", "_")
             + "_"
-            + ("002" if logical in {"OtherAlias", "OtherKey"} else "001")
+            + ("002" if logical in {"OtherAlias", "OtherKey", "OtherRole"} else "001")
         )
         resource = {
             "resourceType": kind,
@@ -2722,6 +2726,117 @@ def _lambda_main_checks_callback_192(comparison, /, a, b, p):
 
 def _lambda_main_checks_callback_76(comparison, /, a, b, path):
     return comparison.reference_same(a, b, "IAM.Role", path)
+
+
+def connection_props(role, subnet, port):
+    return {
+        "GlueProperties": {
+            "GlueConnectionInput": {
+                "PhysicalConnectionRequirements": {"SubnetId": subnet},
+                "ConnectionProperties": {"ROLE_ARN": role, "PORT": port},
+            }
+        }
+    }
+
+
+def profile_fields(kind, values):
+    return [
+        (f"001-{n:03d}", dict(property=kind + "." + field, value=value))
+        for n, (field, value) in enumerate(values, 1)
+    ]
+
+
+def test_typed_role_and_mixed_connection_leaves(tmp_path):
+    """Role identities need the receiving attribute. A pending leaf cannot hide a sibling."""
+    c = reference_comparison(tmp_path)
+    arn = c.evaluate("producer", {"Fn::GetAtt": ["Role", "Arn"]})
+    other = c.evaluate("producer", {"Fn::GetAtt": ["OtherRole", "Arn"]})
+    model = ResourceReference({"$resource": ["iam", "001"], "$attribute": "Arn"})
+    for kind, path in [
+        ("DataZone.Domain", "DomainExecutionRole"),
+        ("DataZone.Domain", "ServiceRole"),
+        ("DataZone.EnvironmentBlueprintConfiguration", "ManageAccessRoleArn"),
+        ("DataZone.EnvironmentBlueprintConfiguration", "ProvisioningRoleArn"),
+        ("DataZone.Connection", "AwsLocation.AccessRole"),
+        ("LakeFormation.DataLakeSettings", "Admins[].DataLakePrincipalIdentifier"),
+        (
+            "DataZone.Connection",
+            "Props.GlueProperties.GlueConnectionInput.ConnectionProperties.ROLE_ARN",
+        ),
+    ]:
+        assert c.reference_same(model, arn, kind, path) is True
+        assert c.reference_same(model, other, kind, path) is False
+        wrong = c.evaluate("producer", {"Ref": "Role"})
+        assert c.reference_same(model, wrong, kind, path) is not True
+        decision = c.reference_decision(wrong, wrong, kind, path)
+        assert (
+            decision.equal is not True
+            and decision.diagnostics[0]["path"] == kind + "." + path
+        )
+    kind = "DataZone.Connection"
+
+    expected = connection_props(model, Expression("Unverified", []), "443")
+    for role, port, result in [
+        (arn, "443", None),
+        (arn, "80", False),
+        (other, "443", False),
+    ]:
+        outcome = compare_values(
+            expected,
+            connection_props(role, "subnet-local", port),
+            "Props",
+            rules=REGISTRY.require_comparison(kind),
+            reference=lambda a, b, path: c.reference_decision(a, b, kind, path),
+        )
+        assert outcome.equal is result
+        if result is False:
+            assert outcome.differences
+
+
+def test_profile_array_membership(tmp_path):
+    """Wildcard rows need a unique parent and complete columns. Projections carry both axes."""
+
+    c = reference_comparison(tmp_path)
+    c.root = Path(__file__).resolve().parents[4]
+    kind = "DataZone.ProjectProfile"
+    parent = "EnvironmentConfigurations[]"
+    child = parent + ".ConfigurationParameters.ParameterOverrides[]"
+
+    fields = [
+        (parent + ".Name", "parent"),
+        (child + ".Name", "same"),
+        (child + ".Value", "a"),
+        (child + ".Name", "same"),
+        (child + ".Value", "b"),
+    ]
+    source = profile_fields(kind, fields)
+    numbered = c.project_rows(kind, source)
+    assert source == profile_fields(kind, fields)
+    assert not validated_rows(kind, numbered)[1]
+    tree = {}
+    for _, row in numbered:
+        put_row(tree, row["property"].removeprefix(kind + "."), row["value"])
+    overrides = tree["EnvironmentConfigurations"][0]["ConfigurationParameters"][
+        "ParameterOverrides"
+    ]
+    assert overrides == [{"Name": "same", "Value": "a"}, {"Name": "same", "Value": "b"}]
+    for changed in [overrides[:1], overrides[::-1], overrides + overrides[:1], []]:
+        assert selected_same(overrides, changed) is False
+    for invalid in [fields + [(parent + ".Name", "other")], fields[:-1], fields[1:]]:
+        with pytest.raises(Unresolved, match="array membership"):
+            c.project_rows(kind, profile_fields(kind, invalid))
+    symbol = c.evaluate("producer", {"Ref": "Key"})
+    explicit = {}
+    project(explicit, child + ".Value", [[symbol], []])
+    assert explicit["EnvironmentConfigurations"][0]["ConfigurationParameters"][
+        "ParameterOverrides"
+    ] == [{"Value": symbol}]
+    assert (
+        explicit["EnvironmentConfigurations"][1]["ConfigurationParameters"][
+            "ParameterOverrides"
+        ]
+        == []
+    )
 
 
 def test_kms_forms_and_arn_values():

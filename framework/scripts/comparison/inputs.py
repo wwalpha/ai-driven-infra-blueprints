@@ -49,7 +49,7 @@ from utils.cloudformation.inputs import (
     condition_active,
     load_template_inputs,
 )
-from utils.comparison_rows import MISSING, select
+from utils.comparison_rows import MISSING, Unresolved, select
 from utils.iac_values import Expression, ResourceReference, cfn_resource_identity, same
 from utils.json_format import policy_json as strict_json
 from utils.project_targets import load_target_directory as load_target
@@ -1182,6 +1182,17 @@ class Inputs:
                 (*result.diagnostics, detail),
                 result.equal is True and result.equivalent,
             )
+        if self.local_comparison and result.equal is None and not result.diagnostics:
+            receiver = REGISTRY.receiver(kind)
+            if receiver and path in receiver.local_comparison:
+                detail = self.reference_diagnostic(
+                    left,
+                    right,
+                    kind,
+                    path,
+                    "Producer type, return attribute or identity is unproven for this receiving property",
+                )
+                return references.ReferenceDecision(None, (detail,))
         return result
 
     def reference_evidence(self, left, right, kind, path):
@@ -1322,6 +1333,15 @@ class Inputs:
             (rid, row) for rid, row in rows if value_shape(row) == "projection"
         ]
         leaves = [(rid, row) for rid, row in rows if value_shape(row) == "leaf"]
+        deferred = REGISTRY.comparison_contract(kind).deferred_rows
+        if deferred and projected:
+            prefix = kind + "." + deferred
+            if any(row["property"].startswith(prefix) for _, row in projected) and any(
+                row["property"].startswith(prefix) for _, row in leaves
+            ):
+                raise Unresolved(
+                    f"array membership unresolved: {prefix}; mixed leaf and projection rows"
+                )
         return [
             *prepare(
                 leaves,

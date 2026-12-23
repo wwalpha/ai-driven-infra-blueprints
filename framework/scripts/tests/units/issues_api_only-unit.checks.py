@@ -69,6 +69,14 @@ def check_api_record_classification():
             continue
         records = api_comparison({"resourceType": kind}).run()
         (api,) = records
+        if kind == "Macie.ClassificationJob":
+            assert api["category"] == "excluded"
+            assert api["reason"] == "CloudFormation非対応のAPI専用Resource"
+            assert api["cause"]["implementation_status"] == "unverified"
+            artifact = dict(version=6, **aggregate(records, "dev", "team", ["s3"]))
+            assert summary(artifact)["iac_status"] == "no compared records"
+            assert not artifact["iac_issues"]
+            continue
         assert api["category"] == "uncompared"
         assert api["cause"] == {
             "kind": "cloudformation-unsupported",

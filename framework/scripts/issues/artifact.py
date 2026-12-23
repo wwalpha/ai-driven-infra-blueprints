@@ -8,7 +8,7 @@ from validation.diagnostics import CAUSE_KINDS
 
 import issues.aggregate as _imports_issues_aggregate
 
-from .aggregate import IAC_CATEGORIES, pending_deploy_count
+from .aggregate import IAC_CATEGORIES, api_only_count, pending_deploy_count
 from .records import brief, identifier
 from .review import IncompleteNamingScan, review_names
 
@@ -79,6 +79,11 @@ def summary(artifact, *, pending_names=None):
         iac_matched=counts["matched"],
         iac_deferred=counts["deferred"],
         iac_excluded=counts["excluded"],
+        **(
+            {"iac_api_only_excluded": count}
+            if (count := view.get("api_only_excluded"))
+            else {}
+        ),
         iac_pending_deploy_excluded=view["pending_deploy_excluded"],
         iac_status=comparison_status(
             counts,
@@ -332,6 +337,8 @@ def validate_artifact(artifact, *, rule_index=None):
         "issue_count"
     ] != len(artifact["iac_issues"]):
         raise ValueError("invalid artifact comparison counts")
+    if artifact["overview"].get("api_only_excluded", 0) != api_only_count(records):
+        raise ValueError("invalid artifact API-only count")
     if artifact["overview"]["pending_deploy_excluded"] != pending_deploy_count(records):
         raise ValueError("invalid artifact PENDING_DEPLOY count")
     seen, issue_ids = set(), set()

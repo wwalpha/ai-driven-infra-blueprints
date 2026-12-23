@@ -296,6 +296,8 @@ def iac_report(
         else "比較: 0件",
         f"PENDING_DEPLOY（比較対象外） {summary['pending_deploy_excluded']}件",
     ]
+    if count := summary.get("api_only_excluded"):
+        lines.append(f"API専用Resource（CloudFormation比較対象外） {count}件")
     if unverified_services:
         lines.append("未検証Service: " + ", ".join(unverified_services))
     if summary["comparison_incomplete"]:

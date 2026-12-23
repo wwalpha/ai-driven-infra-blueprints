@@ -306,6 +306,153 @@ def check_cloudtrail_comparison(tmp_path, with_lambda):
         assert selectors["category"] == "difference", records
 
 
+@pytest.mark.parametrize(
+    "case,expected",
+    [
+        ("valid", "matched"),
+        ("other", "difference"),
+        ("arn", "difference"),
+        ("duplicate", "uncompared"),
+        ("inactive", "uncompared"),
+        ("missing", "uncompared"),
+    ],
+)
+def check_sqs_key_export(tmp_path, case, expected):
+    """Read the Queue Model and prove a unique active cross-stack output before aggregation."""
+    root = tmp_path / "project"
+    values, template = fixture(root, stacks=2, services=["sqs"])
+    folder = root / "model/dev/123456789012"
+    model = values["sqs"]
+    model.update(
+        {
+            "desired.row.001-010.property": "SQS.Queue.KmsMasterKeyId",
+            "desired.row.001-010.value": '`{"$modelRef":{"logicalId":"KMS_Key_001","attribute":"KeyId"}}`',
+            "desired.row.001-010.comment": "暗号化キー",
+        }
+    )
+    write_model(folder / "sqs.properties", model)
+    kms = {"desired.service.kms.serviceId": "kms"}
+    for number, name in [("001", "Key"), ("002", "SecondKey")]:
+        kms[f"desired.resource.{number}.resourceType"] = "KMS.Key"
+        kms[f"desired.resource.{number}.cfn-logicalId"] = (
+            "cfn-stack-app-dev-data2-" + name
+        )
+        template["Resources"][name] = {"Type": "AWS::KMS::Key", "Properties": {}}
+    kms.update(allocate(kms, ["001", "002"]))
+    write_model(folder / "kms.properties", kms)
+    template["Conditions"]["Producer"] = {
+        "Fn::Equals": [{"Ref": "Name"}, "disabled" if case == "inactive" else "data2"]
+    }
+    output = {
+        "Condition": "Producer",
+        "Value": {"Ref": "SecondKey" if case == "other" else "Key"},
+        "Export": {"Name": {"Fn::Sub": "key-${Environment}-${Name}"}},
+    }
+    if case == "arn":
+        output["Value"] = {"Fn::GetAtt": ["Key", "Arn"]}
+    template["Outputs"] = {} if case == "missing" else {"KeyId": output}
+    if case == "duplicate":
+        template["Outputs"]["Duplicate"] = output
+    template["Resources"]["Queue"]["Properties"]["KmsMasterKeyId"] = {
+        "Fn::ImportValue": {"Fn::Sub": "key-${Environment}-data2"}
+    }
+    mutate_template(root, template)
+    _, records = compare(root, ["sqs"])
+    item = next(x for x in records if x["property"] == "SQS.Queue.KmsMasterKeyId")
+    assert item["category"] == expected, item
+    data = aggregate(records, "dev", "123456789012", ["sqs"])
+    report = iac_report("dev", "123456789012", ["sqs"], records)
+    assert data["overview"]["issue_count"] == int(expected != "matched")
+    assert f"{expected} {data['overview']['records'][expected]}件" in report
+
+
+@pytest.mark.parametrize(
+    "observed,category",
+    [
+        (None, "deferred"),
+        ("PENDING_DEPLOY", "excluded"),
+        ("subnet-12345678", "deferred"),
+    ],
+)
+def check_connection_handoff_and_sibling_difference(tmp_path, observed, category):
+    """A validated IMPORT wait preserves a sibling mismatch and masks secret selectors."""
+    root = tmp_path / "project"
+    _, template = fixture(root, services=[])
+    folder = root / "model/dev/123456789012"
+    subnet = {
+        "desired.service.vpc.serviceId": "vpc",
+        "desired.resource.001.resourceType": "EC2.Subnet",
+        "desired.resource.001.resourceMode": "IMPORT",
+        "desired.row.001-001.property": "EC2.Subnet.SubnetId",
+        "desired.row.001-001.value": "`PENDING_DEPLOY`",
+        "desired.row.001-001.comment": "fixture",
+    }
+    if observed:
+        subnet.update(
+            {
+                "observed.row.001-001.property": "EC2.Subnet.SubnetId",
+                "observed.row.001-001.value": f"`{observed}`",
+                "observed.row.001-001.comment": "fixture",
+            }
+        )
+    subnet.update(allocate(subnet, ["001"]))
+    write_model(folder / "vpc.properties", subnet)
+    secret = "{{resolve:secretsmanager:private-selector:SecretString:password}}"
+    params = {
+        "ConnectionProperties": {"PORT": "443"},
+        "AuthenticationConfiguration": {
+            "BasicAuthenticationCredentials": {"Password": secret}
+        },
+        "PhysicalConnectionRequirements": {
+            "SubnetId": {
+                "$modelRef": {"logicalId": "EC2_Subnet_001", "attribute": "SubnetId"}
+            }
+        },
+    }
+    props = {"GlueProperties": {"GlueConnectionInput": params}}
+    model = {
+        "desired.service.datazone.serviceId": "datazone",
+        "desired.resource.001.resourceType": "DataZone.Connection",
+        "desired.resource.001.cfn-logicalId": "cfn-stack-app-dev-data1-Connection",
+    }
+    fields = [
+        ("ConnectionProperties", json.dumps(params["ConnectionProperties"])),
+        ("AuthenticationConfiguration.BasicAuthenticationCredentials.Password", secret),
+        (
+            "PhysicalConnectionRequirements.SubnetId",
+            json.dumps(params["PhysicalConnectionRequirements"]["SubnetId"]),
+        ),
+    ]
+    for n, (field, value) in enumerate(fields, 1):
+        prefix = f"desired.row.001-{n:03d}."
+        model[prefix + "property"] = (
+            "DataZone.Connection.Props.GlueProperties.GlueConnectionInput." + field
+        )
+        model[prefix + "value"] = f"`{value}`"
+        model[prefix + "comment"] = "fixture"
+    model.update(allocate(model, ["001"]))
+    write_model(folder / "datazone.properties", model)
+    params["PhysicalConnectionRequirements"]["SubnetId"] = "subnet-12345678"
+    params["ConnectionProperties"]["PORT"] = "80"
+    template["Resources"]["Connection"] = {
+        "Type": "AWS::DataZone::Connection",
+        "Properties": {"Props": props},
+    }
+    mutate_template(root, template)
+    comparison, records = compare(root, ["datazone"])
+    assert sorted(x["category"] for x in records) == sorted([category, "difference"]), (
+        records
+    )
+    wait = next(x for x in records if x["category"] == category)
+    assert wait["property"].endswith("PhysicalConnectionRequirements.SubnetId")
+    data = aggregate(
+        records, "dev", "123456789012", ["datazone"], comparison.display_differences
+    )
+    assert data["overview"]["issue_count"] == 1
+    assert "private-selector" not in json.dumps(data)
+    assert "PORT" in json.dumps(data["iac_display"])
+
+
 def check_cross_service_reference(tmp_path):
     root = tmp_path / "project"
     values, template = fixture(root, stacks=2, services=["cloudwatch-logs"])

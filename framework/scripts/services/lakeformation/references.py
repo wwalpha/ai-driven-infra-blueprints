@@ -6,6 +6,11 @@ REFERENCES = ReferenceTables(
     ref_attributes={
         "LakeFormation.PrincipalPermissions": "Ref",
     },
+    local_comparison={
+        "LakeFormation.DataLakeSettings.Admins[].DataLakePrincipalIdentifier": {
+            "IAM.Role": ("Arn",)
+        },
+    },
     import_properties={
         "LakeFormation.PrincipalPermissions.Resource.Database.Name": (
             "Glue.Database",

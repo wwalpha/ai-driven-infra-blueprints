@@ -226,6 +226,7 @@ RULES = {
             DomainSettings.UnifiedStudioSettings.ProjectId
             DomainSettings.UnifiedStudioSettings.ProjectS3Path
             DomainSettings.UnifiedStudioSettings.StudioWebPortalAccess
+            HomeEfsFileSystemCreation
             KmsKeyId
             SubnetIds[]
             TagPropagation

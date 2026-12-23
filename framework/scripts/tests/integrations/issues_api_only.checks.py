@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from issues.aggregate import aggregate
+from issues.artifact import detail_payload
 from support import issues_scan_fixtures as fixtures
 from support.issues_api_only_fixtures import (
     Comparison,
@@ -23,6 +24,7 @@ from support.issues_api_only_fixtures import (
     tempfile,
 )
 from support.it_case_receipt import it_case
+from support.model_sources import allocate_fixture, write_model
 
 if not __debug__:
     raise SystemExit("Focused checks require assertions; run without -O")
@@ -42,7 +44,58 @@ def main_checks():
         )
         baseline_counts = Counter(item["category"] for item in baseline)
         catalog = DesignSchemaCatalog(root)
-        for kind in list(catalog.api_schemas)[:1]:
+        # Load actual Model sources, preserve independent Model failures through Review and Save.
+        services = ["cloudformation-stacks", "s3", "macie"]
+        model = {
+            "desired.service.macie.serviceId": "macie",
+            "desired.service.macie.ownedCatalogResourceTypes": "Macie.ClassificationJob",
+            "display.service.title": "# macie 詳細設計",
+        }
+        ids = ["001", "002"]
+        for number in ids:
+            model[f"desired.resource.{number}.resourceType"] = "Macie.ClassificationJob"
+        model.update(
+            {
+                "desired.row.001-001.property": "Macie.ClassificationJob.scheduleFrequency",
+                "desired.row.001-001.value": "`invalid`",
+                "desired.row.001-001.comment": "fixture",
+            }
+        )
+        fixtures.write(
+            root / "docs/designs/dev/123456789012/macie.md", "# macie 詳細設計\n"
+        )
+        model.update(allocate_fixture(model, ids))
+        write_model(root / "model/dev/123456789012/macie.properties", model)
+        artifact = fixtures.scan(root, "dev", "123456789012", services, jobs=1)
+        jobs = [
+            item
+            for item in detail_payload(artifact, "iac", record_category="excluded")[
+                "items"
+            ]
+            if item["service"] == "macie"
+        ]
+        assert {item["resource"] for item in jobs} == set(ids), jobs
+        assert all(
+            item["issue_id"] is None
+            and item["reason"] == "CloudFormation非対応のAPI専用Resource"
+            for item in jobs
+        )
+        assert any(item.get("service") == "macie" for item in artifact["ordinary"]), [
+            artifact[k]
+            for k in ("ordinary", "judgments", "unverified", "processing_errors")
+        ]
+        with fixtures.task(root, services):
+            paths, snapshot, _ = fixtures.save_scan(
+                root, artifact, fixtures.review_for(artifact)
+            )
+        assert json.loads(snapshot.data)["overview"]["api_only_excluded"] == 2
+        assert "API専用Resource（CloudFormation比較対象外） 2件" in paths[1].read_text(
+            encoding="utf-8"
+        )
+        assert "scheduleFrequency" in paths[0].read_text(encoding="utf-8")
+        for kind, schema in catalog.api_schemas.items():
+            if kind == "Macie.ClassificationJob" or schema.get("cloudFormationType"):
+                continue
             comparison = Comparison(root, "dev", "123456789012", ["s3"])
             comparison.resources["s3"]["002"] = {"resourceType": kind}
             records = comparison.run()

@@ -2738,6 +2738,22 @@ def check_pending_deploy_is_count_only_exclusion(count):
 )
 def check_pending_deploy_does_not_change_comparison_status(category, status):
     records = deferred_artifact(1, "pending_deploy")["iac"]
+    # Independent API exclusions never change status or acquire Issue IDs.
+    records += [
+        dict(
+            category="excluded",
+            service="macie",
+            resource=number,
+            property="*",
+            reason="CloudFormation非対応のAPI専用Resource",
+            cause=dict(
+                kind="cloudformation-unsupported",
+                resource_type="Macie.ClassificationJob",
+                implementation_status="unverified",
+            ),
+        )
+        for number in ("001", "002")
+    ]
     if category == "deferred":
         records += deferred_artifact(1)["iac"]
     elif category:
@@ -2750,11 +2766,18 @@ def check_pending_deploy_does_not_change_comparison_status(category, status):
                 reason="known result",
             )
         ]
-    data = aggregate(records, "dev", "team", ["codebuild"])
+    data = aggregate(records, "dev", "team", ["codebuild", "macie"])
     artifact = dict(deferred_artifact(0), **data)
     validate_artifact(artifact)
     assert summary(artifact)["iac_status"] == status
     assert data["overview"]["pending_deploy_excluded"] == 1
+    assert summary(artifact)["iac_api_only_excluded"] == 2
+    assert all(x["issue_id"] is None for x in data["record_meta"][:3])
+    report = iac_report(
+        "dev", "team", ["macie", "codebuild"], records, artifact=artifact
+    )
+    assert "API専用Resource（CloudFormation比較対象外） 2件" in report
+    assert "PENDING_DEPLOY（比較対象外） 1件" in report
     assert data["overview"]["records"]["matched"] == (1 if category == "matched" else 0)
     expected_issues = 1 if category in {"difference", "uncompared", "error"} else 0
     assert (
@@ -2779,7 +2802,7 @@ def check_pending_deploy_parent_child_count_and_issue_separation():
         issue,
         resource="api",
         cause=dict(
-            kind="cloudformation-unsupported", resource_type="Macie.ClassificationJob"
+            kind="cloudformation-unsupported", resource_type="Example.Unsupported"
         ),
     )
     data = aggregate(records + [issue, unsupported], "dev", "team", ["codebuild"])
@@ -2802,7 +2825,7 @@ def check_pending_deploy_parent_child_count_and_issue_separation():
         "PENDING_DEPLOY（比較対象外） 2件" in report
         and "CFn非対応・比較対象外 1件" in report
     )
-    assert "unproven" in report and "Macie.ClassificationJob" in report
+    assert "unproven" in report and "Example.Unsupported" in report
     assert all(
         text not in report
         for text in ("vpc/004", "VpcConfig", "SubnetId", "approved handoff")
