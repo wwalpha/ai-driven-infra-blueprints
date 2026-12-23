@@ -9,7 +9,7 @@ from contracts.model import MODEL_PENDING_DEPLOY
 from model.reference_nodes import is_reference, nodes, parse
 from utils.cloudformation.format import JSON_INTRINSICS, intrinsic_shape_error
 from utils.cloudformation.inputs import Blocked
-from utils.iac_values import Expression
+from utils.iac_values import Expression, ResourceReference
 from utils.json_format import AwsDocumentError, policy_json, validate_aws_document
 
 
@@ -42,7 +42,8 @@ def result_type(value):
 
 def _string_operand(value):
     return (
-        isinstance(value, str)
+        isinstance(value, (str, ResourceReference))
+        or (isinstance(value, Expression) and value.operation == "Unverified")
         or is_reference(value)
         or (intrinsic(value) and result_type(value) in {None, "string"})
     )

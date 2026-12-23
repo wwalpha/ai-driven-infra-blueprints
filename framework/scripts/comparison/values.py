@@ -199,6 +199,10 @@ def _callback__desired_value_references_86(
                     model_path=model_path,
                     pointer=pointer,
                 )
+                # Sub evaluates only referenced variables. Do not lose unresolved
+                # Model links in unused mappings after validating the whole expression.
+                if len(warnings) == before and any(unverified(expression)):
+                    return Expression("Unverified", [expression])
                 if len(warnings) == before and any(
                     isinstance(error, ImportReferenceDeferred)
                     and (location == pointer or location.startswith(pointer + "/"))

@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pytest
 from comparison.resource import inline_owner
 from comparison.values import PreparedValue
+from json_intrinsics import _string_operand, project_document
 from model.sources import Scope
 from services.iam.comparison import managed_policy_roles
 from support.comparison_cases import projected
@@ -21,6 +22,8 @@ from support.fixture_cases import load_case
 from support.model_reference_fixtures import reference as model_ref
 from support.regression_cases import case_ids, expected_text
 from utils.cloudformation.inputs import Blocked
+from utils.iac_values import Expression, ResourceReference
+from utils.json_format import AwsDocumentError
 
 if not __debug__:
     raise SystemExit("Focused checks require assertions; run without -O")
@@ -33,6 +36,7 @@ from support.reference_evidence_shared import (
     fixture,
     resource,
     setting,
+    vpc,
 )
 from support.reference_evidence_shared import (
     offline as offline,
@@ -630,6 +634,178 @@ def _execute_export_isolation(case):
         "shared": projected(shared),
         "hidden": str(hidden.value),
     }
+
+
+def _sub(source):
+    return {"Fn::Sub": ["${Source}/*", {"Source": source}]}
+
+
+def _join(source):
+    return {"Fn::Join": ["/", ["prefix", source, "suffix"]]}
+
+
+def _policy_category(comparison, desired, actual):
+    records = setting(
+        comparison,
+        "IAM.ManagedPolicy",
+        "PolicyDocument",
+        {"Statement": [{"Resource": desired}]},
+        {"Statement": [{"Resource": actual}]},
+    )
+    (record,) = records
+    return record["category"]
+
+
+@pytest.mark.parametrize(
+    ("service", "kind", "attribute", "wrap"),
+    [
+        ("s3", "S3.Bucket", "Arn", _sub),
+        ("s3", "S3.Bucket", "BucketName", _sub),
+        ("secrets-manager", "SecretsManager.Secret", "Name", _sub),
+        ("datazone", "DataZone.Domain", "Id", _sub),
+        (
+            "datazone",
+            "DataZone.EnvironmentBlueprintConfiguration",
+            "EnvironmentBlueprintId",
+            _join,
+        ),
+    ],
+)
+def test_model_string_reference(service, kind, attribute, wrap):
+    """Compare normalized Model operands with IaC symbols or a proven name."""
+    comparison = fixture()
+    properties = {"Name": "fixture-secret"} if attribute == "Name" else {}
+    resource(
+        comparison,
+        service,
+        "001",
+        kind,
+        "Source",
+        [(key, value, None) for key, value in properties.items()],
+        properties=properties,
+    )
+    desired = model_ref(kind.replace(".", "_") + "_001", attribute)
+    actual = {"Fn::GetAtt": ["Source", attribute]}
+    if attribute == "BucketName":
+        actual = {"Ref": "Source"}
+    elif attribute == "Name":
+        actual = properties["Name"]
+    assert _policy_category(comparison, wrap(desired), wrap(actual)) == "matched"
+
+
+@pytest.mark.parametrize(
+    "suffix, expected", [("suffix", "matched"), ("other", "difference")]
+)
+def test_nested_model_string_reference(suffix, expected):
+    """Sub and Join must preserve variables, literal order and separators."""
+    comparison = fixture()
+    resource(comparison, "s3", "001", "S3.Bucket", "Source", [])
+    desired = {
+        "Fn::Sub": [
+            "${A}:${B}",
+            {
+                "A": model_ref("S3_Bucket_001", "Arn"),
+                "B": _join(model_ref("S3_Bucket_001", "BucketName")),
+            },
+        ]
+    }
+    actual = {
+        "Fn::Join": [
+            "",
+            [
+                {"Fn::GetAtt": ["Source", "Arn"]},
+                ":prefix/",
+                {"Ref": "Source"},
+                "/" + suffix,
+            ],
+        ]
+    }
+    assert _policy_category(comparison, desired, actual) == expected
+
+
+@pytest.mark.parametrize(
+    "actual", [{"Fn::GetAtt": ["Other", "Arn"]}, {"Ref": "Source"}]
+)
+def test_sub_preserves_reference_identity_and_attribute(actual):
+    """A direct substitution must retain both parts of the source identity."""
+    comparison = fixture()
+    resource(
+        comparison,
+        "s3",
+        "001",
+        "S3.Bucket",
+        "Source",
+        [("BucketName", "fixture-bucket", None)],
+        properties={"BucketName": "fixture-bucket"},
+    )
+    resource(comparison, "s3", "002", "S3.Bucket", "Other", [])
+    desired = {"Fn::Sub": ["${X}", {"X": model_ref("S3_Bucket_001", "Arn")}]}
+    assert _policy_category(comparison, desired, actual) == "difference"
+
+
+@pytest.mark.parametrize("wrap", [_sub, _join])
+@pytest.mark.parametrize(
+    "observed, expected", [(None, "deferred"), ("PENDING_DEPLOY", "excluded")]
+)
+def test_import_string_operand(wrap, observed, expected):
+    """The approved IMPORT wait takes precedence over a symbolic result."""
+    comparison = fixture()
+    vpc(comparison, observed=observed)
+    comparison.resources["vpc"]["001"]["resourceMode"] = "IMPORT"
+    snapshot = comparison.models["vpc"]
+    for values in (snapshot.authoritative, snapshot.values):
+        values["desired.resource.001.resourceMode"] = "IMPORT"
+    records = setting(
+        comparison,
+        "CodeBuild.Project",
+        "VpcConfig",
+        {"VpcId": wrap(model_ref("EC2_VPC_001", "VpcId"))},
+        {"VpcId": "external"},
+    )
+    assert [record["category"] for record in records] == [expected]
+
+
+@pytest.mark.parametrize("wrap", [_sub, _join])
+def test_unresolved_string_operand(wrap):
+    """An unknown producer cannot establish equality even in an unused mapping."""
+    comparison = fixture()
+    missing = model_ref("S3_Bucket_099", "Arn")
+    assert _policy_category(comparison, wrap(missing), wrap("unknown")) == "uncompared"
+    unused = {"Fn::Sub": ["fixed", {"X": wrap(missing)}]}
+    assert _policy_category(fixture(), unused, "fixed") == "uncompared"
+
+
+@pytest.mark.parametrize("wrap", [_sub, _join])
+def test_string_operand_validation(wrap):
+    """Internal identities require string evidence and cannot be forged by JSON."""
+    comparison = fixture()
+    resource(comparison, "s3", "001", "S3.Bucket", "Source", [])
+    fake = {"$resource": ["s3", "001"], "$attribute": "Arn"}
+    assert not _string_operand(Expression("Join", []))
+    for invalid in (fake, {"ordinary": "object"}, 1, False, []):
+        with pytest.raises(AwsDocumentError):
+            project_document(wrap(invalid))
+    for attribute in ("Tags", "Unknown"):
+        symbol = ResourceReference(fake | {"$attribute": attribute})
+        with pytest.raises((Blocked, ValueError, KeyError)):
+            comparison.evaluate("producer", wrap(symbol))
+
+
+@pytest.mark.parametrize("wrap, expected", [(_sub, "uncompared"), (_join, "error")])
+def test_non_string_model_attribute(wrap, expected):
+    """An explicit numeric setting cannot prove a string reference."""
+    comparison = fixture()
+    resource(
+        comparison,
+        "sqs",
+        "001",
+        "SQS.Queue",
+        "Queue",
+        [("DelaySeconds", "30", None)],
+        properties={"DelaySeconds": 30},
+    )
+    desired = wrap(model_ref("SQS_Queue_001", "DelaySeconds"))
+    assert _policy_category(comparison, desired, wrap("30")) == expected
 
 
 if __name__ == "__main__":
