@@ -50,8 +50,29 @@ Select from the Human's request before loading a prompt. IaC-only work loads imp
 - Types: `initialization`, `design`, `infrastructure`, `scenario-test`, `governance`, `catalog-maintenance`, `migration`. The active prompt is the change contract, not permanent design authority.
 - For managed Worktree Tasks, use the generated Task ID and returned `tasks/<task-id>.md`. Register the Task contract as the first repository change with the requested type/target/Goal. Preserve other contracts and uncommitted changes; clean without a contract is idle.
 - Status: `running`/`suspend`/`completed`. `## Modified files` lists exact paths within Allowed paths for this contract, new files, generated outputs, parts and deletions. No globs, directories or other Task contracts.
-- Register with `task_contract.py --task-file tasks/<task-name>.md --source <external-contract-file>`. Select per process with `BLUEPRINT_TASK_FILE` or `--task-file`; selection is mandatory with multiple running Tasks. Before changing a necessary new path, update Modified files/Allowed paths and refresh with the same selector.
+- When the child specifies registration use only that procedure. Otherwise register with `task_contract.py --task-file tasks/<task-name>.md --source <external-contract-file>`. Select per process with `BLUEPRINT_TASK_FILE` or `--task-file`; selection is mandatory with multiple running Tasks. Before changing a necessary new path, update Modified files/Allowed paths and refresh with the same selector.
 - For managed Framework governance use the [contract example](#managed-framework-example). Include the current contract in both path lists.
+
+## Managed Worktree resume
+
+Only for a retained allocation of this same Task, match the returned Task ID, branch and lifecycle record.
+Use prior Create or Setup evidence for the surviving primary, Worktree, task_file and Python readiness.
+Inspect only missing evidence for this Task. Stop if identity or state is uncertain. A new Deploy always starts fresh.
+Use the first matching row below. Step numbers refer to [Worktree steps](../../.agents/skills/worktree/SKILL.md#create-and-execute).
+
+| Evidence | Next action |
+| --- | --- |
+| Merged | Step 6 if cleaned. Otherwise report remaining resources without repeating merge or cleanup. |
+| Suspended, blocked, failed setup or unresolved external operation | Stop normal execution. Follow authorized recovery only. Never auto-resume or resubmit. |
+| PR already published | Use only explicitly requested PR operations. |
+| Ready allocation, no contract yet | Step 2. |
+| Registered, explicitly requested PR selection pending | Select in step 2 before validation. Skip registration. |
+| Completed but unmerged, or all pre-integration requirements met for the same candidate | Step 5 if managed integration applies. Follow pending sync or revalidation first. |
+| Running with edits finished | Step 4 for outstanding checks and completion only. |
+| Running with work remaining | Step 3. |
+
+Preserve the selected integration mode. Reuse only results for unchanged inputs and dependencies.
+Do not re-register unchanged contracts. Refresh required scope changes through the authorized procedure.
 
 ## Common transitions
 

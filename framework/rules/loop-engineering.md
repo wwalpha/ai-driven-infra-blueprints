@@ -53,7 +53,11 @@ Read [Local loop](#local-loop) when running a loop. Reuse confirmed reads within
 
 Only after base synchronization use [revalidation after sync](#revalidation-after-sync).
 
-### Selecting related checks
+For code, fixture, runtime or regression work read [Selecting related checks](#selecting-related-checks).
+Read [Python Quality](#python-quality-before-worktree-publication) when Python, requirements, quality configuration or its workflow changes.
+For all changes report checks and omissions with reasons. Finish each authorized phase before the next. Never start an unrequested phase.
+
+## Selecting related checks
 
 Normal changes use proven callers, imports and fixtures to identify related local tests; sharing a module never by itself requires all IT. Explicit release validation may separately request all UT/IT. During development, run directly related tests first. After a failure and a material fix,
 rerun the failed test or affected service; for a fixture fix, run its consuming tests.
@@ -97,7 +101,7 @@ text-only phases use lightweight checks. Do not start an unrequested phase or cr
 another task merely because validation succeeds. Report executed checks, omitted checks
 and classification reasons in the completion response; add no permanent reports/logs.
 
-### Python Quality before Worktree publication
+## Python Quality before Worktree publication
 
 Worktree checks the committed candidate before a local fast-forward merge, the
 first PR push, or a PR update push when Python sources under `framework/scripts`,
@@ -572,3 +576,22 @@ Use the broadest matching row. This decision concerns related tests only. Always
 | Task code, overlapping edits or changed behavior | Review the combined change and rerun affected checks. |
 | Shared module, fixture, requirements, runner or configuration | Identify affected consumers and rerun their checks. |
 | Impact unresolved or results missing | Establish dependencies and run missing checks. Stop if impact remains unknown. |
+
+After the affected checks pass, use one route below. For unchanged sync (`ok`) skip this table.
+Do not repeat completion, generation, deployment or PR publication to test a candidate.
+
+| Candidate after `needs_validation` | Next action |
+| --- | --- |
+| Framework or Model-only with finalize-owned checks | Return to step 5 for final validation. |
+| Completed implement or infrastructure update | Run the read-only task loop below on the synchronized candidate. On PASS return to step 5. |
+| Completed Issues | Rerun the report-only read-only local loop. On PASS return to step 5. |
+| Dedicated workflow | Follow its authorized revalidation and integration boundary. Stop if no supported validation route exists. |
+
+For an already published PR, use the selected `pr-update` path instead of initial publication or local merge.
+On failure retain the Task and candidate. Never reopen a completed contract to bypass a rejection.
+
+**Completed implement or infrastructure update only — Worktree root**
+
+```console
+python3 -B framework/scripts/worktree-cli.py run -B framework/scripts/blueprint-loop.py --mode task --task-file <task-file>
+```

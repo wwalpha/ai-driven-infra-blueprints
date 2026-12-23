@@ -18,9 +18,14 @@ Read [stop conditions](../../../framework/rules/task-contract.md#retry-and-stop)
 
 ## Create and execute
 
-**1. Create — original repository root.** Keep this surviving root for lifecycle commands. Review only uncommitted inputs needed by the child.
+**1. Create — original repository root.** Keep a surviving checkout for lifecycle commands. If resuming inside the Task Worktree use its recorded primary as the original root.
 Apply [Sandbox permissions](#sandbox-permission-approval-and-continuation). A Codex attachment alone does not prove allocation.
-Reuse only a matching Task ID, branch and lifecycle record. Leaves use their parent. Otherwise run once with a lower-kebab-case name.
+Leaves use their parent. For the same existing Task follow [resume routing](../../../framework/rules/task-contract.md#managed-worktree-resume).
+Before creating a new Task, perform only the child’s source-checkout checks.
+- Implement — [compare Model and IaC](../../../framework/prompts/codex/03_implement.md) first. If no diff, finish the child static checks and stop before create.
+- Infrastructure update — [validate and retain the Human design diff](../../../framework/prompts/codex/05_update.md#validate-human-design-diff) in the source checkout. Preserve original files.
+
+Then run once with a lower-kebab-case name.
 
 ```console
 python3 -B framework/scripts/worktree-cli.py create --task-name <name>
@@ -29,19 +34,34 @@ python3 -B framework/scripts/worktree-cli.py create --task-name <name>
 Continue only on exit 0, `status: ok` and `python_setup.status: ready`. Keep `task_id`, `task_file`, `worktree`, `base` and `start` from the result.
 On any failure go to [Failures and cleanup](#failures-and-cleanup). Never create a replacement for a retained Task.
 
-**2. Register — returned Worktree root.** Complete child preflight. Prepare the [contract](../../../framework/rules/task-contract.md#task-registration) outside the repository.
-Use the returned `task_file` for `<task-file>`. Register it as the first repository change. On resume select the same existing contract.
+**2. Register — returned Worktree root.** Finish child preflight using verified source evidence for infrastructure update. Do not expect uncommitted inputs in a fresh Worktree. Honor a child no-change exit without registration.
+Use exactly one registration route.
+
+- Existing contract → [resume routing](../../../framework/rules/task-contract.md#managed-worktree-resume). Skip initial registration.
+- Child-specific registration → use only that procedure. For [SDK Deploy](../deploy/SKILL.md#sdk-preparation) prepare, review and use `deploy_preparation.py --register`.
+- Otherwise → generic registration below.
+
+**Generic registration only — Worktree root.** Prepare the [contract](../../../framework/rules/task-contract.md#task-registration) outside the repository.
+Use the returned `task_file` for `<task-file>`. Register it as the first repository change.
 
 ```console
 python3 -B framework/scripts/worktree-cli.py run -B framework/scripts/task_contract.py --task-file <task-file> --source <external-contract>
 ```
 
-On success proceed to 3. For explicit PR publication [select PR mode](#explicit-pr-publication) first. On rejection use [Failures and cleanup](#failures-and-cleanup).
+On rejection use [Failures and cleanup](#failures-and-cleanup). On success go to 3 for local integration.
+
+**Explicit PR only — original root.** After registration and before validation select PR mode. Deploy cannot use PR mode.
+
+```console
+python3 -B framework/scripts/worktree-cli.py pr-select --task-id <task-id>
+```
+
+On success return to the Worktree for 3. Selection does not publish.
 
 ### Run Python in the Worktree
 
-**3. Execute — Worktree root.** Bring over only reviewed Human inputs needed by this Task. Never copy another contract.
-Follow the child workflow within registered paths. Refresh the contract before adding a path. Review the diff including new files.
+**3. Execute — Worktree root.** Bring over reviewed inputs only if authorized by the child. For infrastructure update transfer only the registered design diff after registration. Stop if it cannot be preserved exactly. Implement forbids copying dirty source-checkout inputs. Never copy another contract.
+Follow the child workflow within registered paths. Refresh the contract before adding a path.
 Use `--task-file <task-file>` or set `BLUEPRINT_TASK_FILE` per process. Run Python and environment tools through `run` (Windows launcher `py -3`).
 
 ```console
@@ -52,7 +72,7 @@ python3 -B framework/scripts/worktree-cli.py run --command <tool> <arguments>
 ### Contract and validation
 
 **4. Test — Worktree root.** Select the [validation row](../../../framework/rules/loop-engineering.md#validation-policy) from actual dependencies.
-For text only, run `git diff --check` and review changes and references. For code run related UTs, necessary IT and applicable static checks.
+Review the diff including new files once. Reuse review of unchanged inputs. For text only, run `git diff --check` and verify references. For code run related UTs, necessary IT and applicable static checks.
 If impact is unclear, identify dependencies before choosing tests. Follow the child’s generation, approval and completion requirements.
 On failure use [Failures and cleanup](#failures-and-cleanup). On success use the matching row below. Dedicated workflows take precedence.
 
@@ -62,17 +82,20 @@ On failure use [Failures and cleanup](#failures-and-cleanup). On success use the
 | --- | --- |
 | Framework-only governance, catalog-maintenance or migration with `framework` scope | Leave running. Finalize validates and completes the candidate. |
 | Managed Model-only update including import-retarget | Finish required View publication and checks. Leave running. Only the parent finalizes. |
-| Infrastructure or implement using complete-on-pass | Run the command below once. PASS includes completion. |
-| Deploy or Import | Follow the dedicated workflow including its own completion and integration boundaries. |
+| Managed implement | Run the implement command below once. PASS includes completion. |
+| Infrastructure update | Run [Verify and finish](../../../framework/prompts/codex/05_update.md#verify-and-finish) once. After PASS use [independent completion](../../../framework/rules/task-contract.md#common-transitions) if still running. Skip the implement command. |
+| Deploy or Import | Use dedicated completion. Enter 5 only for managed integration required by the child. Otherwise finish under child rules. |
 | Explicit Worktree with Issues | Finish the [report-only procedure](../../../framework/rules/issues-investigation.md#scope-and-responsibilities) and complete before integration. |
 | Other managed changes | Complete under the child rules after required checks. |
+
+**Managed implement only — Worktree root.** Skip if already completed by this command.
 
 ```console
 python3 -B framework/scripts/worktree-cli.py run -B framework/scripts/blueprint-loop.py --mode task --complete-on-pass --task-file <task-file>
 ```
 
 **5. Finalize — original root.** After the selected row succeeds, proceed directly without asking for integration mode.
-For PR use [PR publication](#explicit-pr-publication) instead. For local integration the primary checkout must hold the clean base.
+For selected PR mode use [PR publication](#explicit-pr-publication) instead. For local integration the primary checkout must hold the clean base. If blocked by original edits, preserve them and report the blocker. Never stash or discard them automatically.
 
 ```console
 python3 -B framework/scripts/worktree-cli.py finalize --task-id <task-id>
@@ -96,27 +119,33 @@ Inspect only affected state for required inputs, explicit recovery, conflicts or
 ## Sandbox permission approval and continuation
 
 For lifecycle operations account for the Git common directory, linked administration/index, primary `.worktrees` metadata, checkout and shared Python writes.
-Reuse the assessment while destinations, symlinks and policy remain unchanged. Reassess new destinations. Obtain required platform approvals for each operation.
+Within this Task reuse the assessment without probing while destinations, symlinks and policy remain unchanged. Reassess new destinations. Obtain required platform approvals for each operation.
 Request native permission initially for known protected writes. If uncertain use the ordinary invocation. Never probe by writing.
 For a confirmed sandbox denial with no changes, request native escalation and retry at most once. Stop on partial or unknown state. Never bypass guards.
 
 ## Base synchronization and revalidation
 
-From the original root use the last reviewed base SHA (initially `start`) and the full SHA returned in `needs_sync`.
-Confirm the Task and candidate from existing evidence. Review the first command’s output before running the second. Inspect history and relevant diffs if paths alone cannot establish impact or history was rewritten.
+Allow three consecutive local syncs per integration attempt. If step 5 requests a fourth, stop before diff or sync and report the changing SHAs.
+`needs_sync` is separate from correction retries. From the original root use the last reviewed base SHA (initially `start`) and the full SHA returned in `needs_sync`.
+Confirm the Task and candidate from existing evidence. Review changed paths before synchronizing. Inspect history and relevant diffs if paths alone cannot establish impact or history was rewritten.
 
 ```console
 git diff --name-status <previous-base-sha> <reported-base-sha>
+```
+
+After review synchronize from the original root.
+
+```console
 python3 -B framework/scripts/worktree-cli.py sync-latest-base --task-id <task-id> --expected-base <reported-base-sha>
 ```
 
 Local sync replays proven linear Task history. On `needs_validation` apply [revalidation](../../../framework/rules/loop-engineering.md#revalidation-after-sync) in the Worktree.
-For Issues rerun the read-only report loop on the completed Task. After PASS or unchanged `ok`, return to 5 using the reviewed SHA as the next baseline.
-Stop on persistent churn, conflict, interrupted sync, unexpected HEAD or unknown outcome. Preserve the candidate. Never reset or abort automatically.
+After PASS or unchanged `ok`, return to 5 using the reviewed SHA as the next baseline.
+Stop on conflict, interrupted sync, unexpected HEAD or unknown outcome. Preserve the candidate. Never reset or abort automatically.
 
 ## Failures and cleanup
 
-Report the error, incomplete checks, Task ID and retained resources. Keep status, contract, branch, Worktree and candidate. Never automatically suspend, amend or discard.
+Report the error, incomplete checks, Task ID and retained resources. Preserve status and all remaining resources. Never recreate partially removed resources. Never automatically suspend, amend or discard.
 Apply [retry limits](../../../framework/rules/task-contract.md#retry-and-stop) and [self recovery](../../../framework/rules/task-contract.md#self-recovery) before corrections.
 
 | Condition | Action |
@@ -126,7 +155,7 @@ Apply [retry limits](../../../framework/rules/task-contract.md#retry-and-stop) a
 | Test or validation failure | Stop integration. Report the failing check. Only authorized fixes may proceed to affected checks and final validation. |
 | Setup failure | Keep allocation. Report setup error before explicit maintenance. |
 | Busy lock, unknown ownership, conflict or unclear failure | Stop for review. Never delete locks or edit lifecycle metadata. |
-| Merge succeeded but cleanup failed | Report merge and remaining resources. Do not merge again or invoke destructive cleanup. |
+| Merge succeeded but cleanup failed | Report merge and remaining resources from the result. Inspect only missing or inconsistent evidence. Do not merge again or invoke destructive cleanup. |
 
 Only on explicit disposal authority use `cleanup --task-id <task-id>` from the original root. This discards even uncommitted and ignored files.
 Use `branch-delete --branch codex/worktree/<task-id>` only for one explicitly named orphan without Task state. See [ownership and disposal](../../../framework/rules/task-contract.md#explicit-pr-integration).
@@ -145,14 +174,14 @@ Set `$env:TMPDIR`, `$env:TEMP` and `$env:TMP` to its absolute path in each affec
 ## Explicit PR publication
 
 Follow [PR integration](../../../framework/rules/task-contract.md#explicit-pr-integration). Deploy cannot use PR mode.
-From the original root run the first command after registration before validation and the second at step 5. Append `--draft` only for initial Draft creation.
+Keep PR mode on resume. Selection belongs to step 2.
+**Step 5 only — original root.** After required checks publish the initial PR. Append `--draft` only for a requested Draft.
 
 ```console
-python3 -B framework/scripts/worktree-cli.py pr-select --task-id <task-id>
 python3 -B framework/scripts/worktree-cli.py finalize --task-id <task-id> --create-pr
 ```
 
-Use authenticated `gh` and the verified origin. Never override pre-push hooks or force push. On success report `prPublication.url`, number and state. Keep Worktree and branch.
+Use authenticated `gh` and the verified origin. Never override pre-push hooks or force push. On success go to 6 with `prPublication.url`, number and state. Keep Worktree and branch.
 Do not synchronize local base for publication. Stop on uncertain push or creation and reconcile intent with GitHub before another operation.
 
 ### Independent PR operations
