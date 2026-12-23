@@ -927,7 +927,7 @@ class SecurityGroupRuleRecoveryTests(unittest.TestCase):
     def test_rule_recovery(self):
         module = service_module("security-group")
         rule = {
-            "SecurityGroupRuleId": "sgr-old",
+            "SecurityGroupRuleId": "sgr-00000001",
             "GroupId": "sg-parent",
             "IsEgress": True,
             "IpProtocol": "tcp",
@@ -936,9 +936,10 @@ class SecurityGroupRuleRecoveryTests(unittest.TestCase):
             "CidrIpv4": "10.0.0.0/24",
         }
         resource = Mock()
+        resource.spec = {"resourceMode": "CREATE"}
         resource.kind = "EC2.SecurityGroupEgress"
         resource.parent.return_value.identity.return_value = "sg-parent"
-        resource.current.return_value = "sgr-old"
+        resource.current.return_value = "sgr-00000001"
         values = {
             "IpProtocol": "tcp",
             "FromPort": 443,
@@ -955,12 +956,12 @@ class SecurityGroupRuleRecoveryTests(unittest.TestCase):
         self.assertEqual(missing.status, "resource_missing")
         ctx = Mock()
         for name, responses, expected in (
-            ("normal", [{"SecurityGroupRules": [rule]}], "sgr-old"),
+            ("normal", [{"SecurityGroupRules": [rule]}], "sgr-00000001"),
             ("deleted", [{"SecurityGroupRules": []}], "missing"),
             (
                 "recreated",
-                [{"SecurityGroupRules": [{**rule, "SecurityGroupRuleId": "sgr-new"}]}],
-                "sgr-new",
+                [{"SecurityGroupRules": [{**rule, "SecurityGroupRuleId": "sgr-00000002"}]}],
+                "sgr-00000002",
             ),
             ("ambiguous", [{"SecurityGroupRules": [rule, rule]}], "ambiguous"),
             (
@@ -1036,10 +1037,84 @@ class SecurityGroupRuleRecoveryTests(unittest.TestCase):
         self.assertEqual(result["awsValue"], "sgr-new")
 
 
+@pytest.mark.parametrize("code", ["AccessDenied", "InvalidClientTokenId", "ExpiredToken", "RequestTimeout"])
+def test_group_lookup_failure_does_not_change_selector(code):
+    """Only a missing physical group permits a second lookup."""
+    ctx = Mock(import_mode=False, verified=True, target={"awsRegion": "eu-west-1", "awsAccountId": "123456789012"})
+    resource = Mock()
+    resource.spec = {"resourceMode": "CREATE"}
+    resource.current.return_value = "sg-12345678"
+    ctx.pages.side_effect = _sg_sdk_error(code)
+    with pytest.raises(AcquisitionError) as caught:
+        service_module("security-group").fetch(ctx, resource, "group")
+    assert caught.value.status == "acquisition_failed"
+    ctx.pages.assert_called_once_with("ec2", "describe_security_groups", GroupIds=["sg-12345678"])
+
+
+def test_group_recovery_requires_unique_verified_identity():
+    """Reject stale IDs pointing elsewhere, ambiguous matches and IMPORT rebinding."""
+    module = service_module("security-group")
+    ctx = Mock(import_mode=False, verified=True, target={"awsRegion": "eu-west-1", "awsAccountId": "123456789012"})
+    resource = Mock()
+    resource.spec = {"resourceMode": "CREATE"}
+    resource.current.return_value = "sg-12345678"
+    resource.value.side_effect = lambda key, norm="typed": {"GroupName": "app", "VpcId": "vpc-12345678"}[key]
+    missing = _sg_sdk_error("InvalidGroup.NotFound")
+    group = {"GroupId": "sg-87654321", "GroupName": "app", "VpcId": "vpc-12345678"}
+    for records in ([group, group], [dict(group, VpcId="vpc-87654321")],
+                    [dict(group, OwnerId="999999999999")], [dict(group, GroupId="arn:aws:ec2")]):
+        ctx.pages.side_effect = [missing, {"SecurityGroups": records}]
+        with pytest.raises(Unresolved):
+            module.fetch(ctx, resource, "group")
+    ctx.pages.side_effect = [{"SecurityGroups": [dict(group, GroupId="sg-12345678", GroupName="other")]}]
+    with pytest.raises(Unresolved):
+        module.fetch(ctx, resource, "group")
+    for response in ({}, {"SecurityGroups": None}, {"SecurityGroups": [None]}):
+        ctx.pages.side_effect = [response]
+        with pytest.raises(AcquisitionError) as caught:
+            module.fetch(ctx, resource, "group")
+        assert caught.value.status == "acquisition_failed"
+    ctx.pages.reset_mock()
+    resource.spec["resourceMode"] = "IMPORT"
+    ctx.pages.side_effect = [missing]
+    with pytest.raises(AcquisitionError):
+        module.fetch(ctx, resource, "group")
+    assert ctx.pages.call_count == 1
+
+
+@pytest.mark.parametrize("egress,field,path,value", [
+    (False, "CidrIpv6", "CidrIpv6", "2001:db8::/64"),
+    (False, "SourcePrefixListId", "PrefixListId", "pl-12345678"),
+    (True, "DestinationPrefixListId", "PrefixListId", "pl-12345678"),
+    (True, "CidrIp", "CidrIpv4", "10.0.0.0/24"),
+])
+def test_all_protocol_rule_selection(egress, field, path, value):
+    """All protocols ignore ports and Description while preserving endpoint and direction."""
+    module = service_module("security-group")
+    resource = Mock()
+    resource.spec = {"resourceMode": "CREATE"}
+    resource.kind = "EC2.SecurityGroupEgress" if egress else "EC2.SecurityGroupIngress"
+    resource.parent.return_value.identity.return_value = "sg-parent"
+    resource.parse.side_effect = lambda row, norm: row["value"]
+    resource.rows = [(key, {"property": resource.kind + "." + key, "value": raw})
+                     for key, raw in {"IpProtocol": "-1", "FromPort": 0, "ToPort": 65535,
+                                      field: value, "Description": "new"}.items()]
+    rule = {"GroupId": "sg-parent", "IsEgress": egress, "SecurityGroupRuleId": "sgr-12345678",
+            "IpProtocol": "-1", path: value, "Description": "old"}
+    ctx = Mock()
+    ctx.pages.return_value = {"SecurityGroupRules": [rule, dict(rule, IsEgress=not egress)]}
+    assert module.fetch(ctx, resource, "rule") == rule
+    ctx.pages.return_value = {"SecurityGroupRules": [{**rule, path: "other"}]}
+    with pytest.raises(AcquisitionError) as caught:
+        module.fetch(ctx, resource, "rule")
+    assert caught.value.status == "resource_missing"
+
+
 class IngressRuleTests(unittest.TestCase):
     def test_pending_recreation_and_direction(self):
         module = service_module("security-group")
         resource = Mock()
+        resource.spec = {"resourceMode": "CREATE"}
         resource.kind = "EC2.SecurityGroupIngress"
         resource.parent.return_value.identity.return_value = "sg-parent"
         resource.parse.side_effect = lambda row, norm: row["value"]
@@ -1053,7 +1128,7 @@ class IngressRuleTests(unittest.TestCase):
             }.items()
         ]
         rule = {
-            "SecurityGroupRuleId": "sgr-new",
+            "SecurityGroupRuleId": "sgr-00000002",
             "GroupId": "sg-parent",
             "IsEgress": False,
             "IpProtocol": "tcp",
@@ -1071,14 +1146,27 @@ class IngressRuleTests(unittest.TestCase):
         ctx.pages.return_value = {"SecurityGroupRules": [rule, rule]}
         with self.assertRaises(Unresolved):
             module.fetch(ctx, resource, "rule")
-        error = Exception()
-        error.response = {"Error": {"Code": "InvalidSecurityGroupRuleId.NotFound"}}
-        resource.current.return_value = "sgr-old"
-        ctx.pages.side_effect = [
-            sdk_error("ec2.describe_security_group_rules", error, {}),
-            {"SecurityGroupRules": [rule]},
-        ]
+        resource.current.return_value = "sgr-00000001"
+        ctx.pages.return_value = {"SecurityGroupRules": [rule]}
         self.assertEqual(module.fetch(ctx, resource, "rule"), rule)
+
+        self.assertEqual(ctx.pages.call_args.kwargs, {"Filters": [{"Name": "group-id", "Values": ["sg-parent"]}]})
+
+        ctx.pages.return_value = {}
+        with self.assertRaises(AcquisitionError) as malformed:
+            module.fetch(ctx, resource, "rule")
+        self.assertEqual(malformed.exception.status, "acquisition_failed")
+
+        # The owner disambiguates otherwise identical cross-account peers.
+        resource.rows.append(("owner", {"property": resource.kind + ".SourceSecurityGroupOwnerId",
+                                        "value": "123456789012"}))
+        confirmed = dict(rule, ReferencedGroupInfo={"GroupId": "sg-peer", "UserId": "123456789012"})
+        other = dict(rule, ReferencedGroupInfo={"GroupId": "sg-peer", "UserId": "999999999999"})
+        ctx.pages.return_value = {"SecurityGroupRules": [confirmed, other]}
+        self.assertEqual(module.fetch(ctx, resource, "rule"), confirmed)
+        ctx.pages.return_value = {"SecurityGroupRules": [other]}
+        with self.assertRaises(AcquisitionError):
+            module.fetch(ctx, resource, "rule")
 
     def test_pending_identifier_is_not_adopted(self):
         engine = SimpleNamespace(
@@ -1131,6 +1219,7 @@ def _parse_pending_ingress(row, norm):
 def test_pending_source_does_not_select_ingress_rule():
     module = service_module("security-group")
     resource = Mock()
+    resource.spec = {"resourceMode": "CREATE"}
     resource.kind = "EC2.SecurityGroupIngress"
     resource.parent.return_value.identity.return_value = "sg-parent"
     resource.current.return_value = None

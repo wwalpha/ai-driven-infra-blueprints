@@ -369,6 +369,103 @@ def check_no_create_resources_never_acquires(tmp_path, monkeypatch):
         aws.run(root, [({**target, "awsAccountId": "invalid"}, path)], create_only=True)
 
 
+def _sg_ref(resource_type, number, attribute="Id"):
+    return json.dumps({"$modelRef": {"logicalId": resource_type.replace(".", "_") + "_" + number,
+                                     "attribute": attribute}})
+
+
+def _sg_pages(calls, group, rules, api, operation, **inputs):
+    calls.append(operation)
+    assert api == "ec2"
+    if operation == "describe_security_group_rules":
+        assert inputs == {"Filters": [{"Name": "group-id", "Values": [group["GroupId"]]}]}
+        return {"SecurityGroupRules": rules}
+    assert operation == "describe_security_groups"
+    if "GroupIds" in inputs:
+        assert inputs["GroupIds"] in (["sg-12345678"], ["sg-00000001"])
+        raise aws.AcquisitionError(operation, "InvalidGroup.NotFound", "resource_missing")
+    name = inputs["Filters"][0]["Values"][0]
+    assert name in ("fixture", "peer")
+    assert inputs["Filters"] == [{"Name": "group-name", "Values": [name]},
+                                 {"Name": "vpc-id", "Values": [group["VpcId"]]}]
+    return {"SecurityGroups": [group if name == "fixture" else dict(group, GroupName=name, GroupId="sg-00000002")]}
+
+
+def check_security_group_comparison(tmp_path):
+    """Resolve stale parent and peer IDs in either order, keeping differences separate."""
+    service = "security-group"
+    kind = "EC2.SecurityGroup"
+    setup(tmp_path, [service], [kind, kind + "Ingress", kind + "Egress"])
+    path = tmp_path / "model/preview/team/security-group.properties"
+    target = {"environment": "preview", "directory": "team", "awsRegion": "ap-northeast-1",
+              "awsAccountId": "111111111111"}
+    group = {"GroupId": "sg-87654321", "GroupName": "fixture", "VpcId": "vpc-12345678"}
+
+    parent = _sg_ref(kind, "001", "GroupId")
+    values = resource_values("001", kind, "parent", "CREATE", [
+        ("Id", parent), ("GroupName", "fixture"), ("VpcId", group["VpcId"])])
+    values["observed.row.001-001.value"] = "`sg-12345678`"
+    peer = _sg_ref(kind, "018", "GroupId")
+    values.update(resource_values("018", kind, "peer", "CREATE", [
+        ("Id", peer), ("GroupName", "peer"), ("VpcId", group["VpcId"])]))
+    values["observed.row.018-001.value"] = "`sg-00000001`"
+    rules = []
+    for index in range(2, 18):
+        number = f"{index:03d}"
+        egress = index in (13, 15, 17)
+        rule_kind = kind + ("Egress" if egress else "Ingress")
+        fields = [("Id", _sg_ref(rule_kind, number)), ("GroupId", parent),
+                  ("IpProtocol", "tcp"), ("FromPort", str(index)), ("ToPort", str(index))]
+        record = {"GroupId": group["GroupId"], "IsEgress": egress, "IpProtocol": "tcp",
+                  "FromPort": index, "ToPort": index, "SecurityGroupRuleId": f"sgr-{index:08d}"}
+        if index < 12:
+            fields.append(("CidrIp", "10.0.0.0/24"))
+            record["CidrIpv4"] = "10.0.0.0/24"
+        else:
+            fields.append(("DestinationSecurityGroupId" if egress else "SourceSecurityGroupId", peer if index in (12, 13) else parent))
+            record["ReferencedGroupInfo"] = {"GroupId": "sg-00000002" if index in (12, 13) else group["GroupId"]}
+        if index != 14:
+            fields.append(("Description", "Example"))
+        if index != 15:
+            record["Description"] = "example" if index < 12 else "changed"
+        if index < 16:
+            rules.append(record)
+        values.update(resource_values(number, rule_kind, "rule-" + number, "CREATE", fields))
+        values[f"desired.resource.{number}.parentReference"] = parent
+        values[f"observed.row.{number}-001.value"] = "`sgr-00000000`"
+    values["desired.service.identity.lastAllocated"] = json.dumps({kind: 18, kind+"Ingress": 16, kind+"Egress": 17})
+    write_model(path, values)
+    before = path.read_bytes()
+    for reverse in (True, False):
+        ctx = aws.Context(tmp_path, target, services={service})
+        ctx.verified = True
+        calls = []
+
+        ctx.pages = partial(_sg_pages, calls, group, rules)
+        model = ctx.model(path)
+        results = [item for resource in sorted(model.resources, key=lambda r: r.kind == kind, reverse=reverse)
+                   for item in aws.compare_resource(ctx, resource)]
+        assert {item["status"] for item in results} <= {"match", "difference", "identifier", "resource_missing"}, [
+            item for item in results if item["status"] not in ("match", "difference", "identifier", "resource_missing")][:2]
+        assert calls.count("describe_security_groups") == 4
+        identifiers = [dict(item, service=service, environment="preview", target="team")
+                       for item in results if item["status"] == "identifier"]
+        assert len(identifiers) == 16
+        assert sum(i["resourceType"] == kind + "Ingress" for i in identifiers) == 12
+        assert sum(i["status"] == "resource_missing" for i in results) == 2
+        differences = [i for i in results if i["status"] == "difference"]
+        assert len(differences) == 14 and all(i["propertiesKey"].endswith(".Description") for i in differences)
+        assert sum(i["awsValue"] == "example" and i["designValue"] == "Example" for i in differences) == 10
+        snapshot = SimpleNamespace(scope=SimpleNamespace(root=tmp_path, environment="preview", target="team",
+                                                        service=service),
+                                   values=model.values, authoritative=model.values)
+        updated = proposed_values(snapshot, identifiers)
+        assert updated == {**model.values, "observed.row.018-001.value": "`sg-00000002`", "observed.row.001-001.value": "`sg-87654321`",
+                           **{f"observed.row.{index:03d}-001.value": f"`sgr-{index:08d}`"
+                              for index in range(2, 16)}}
+        assert path.read_bytes() == before
+
+
 def observation(service, kind, attribute, key, value):
     return {
         "environment": "preview",
@@ -386,6 +483,9 @@ def observation(service, kind, attribute, key, value):
 @pytest.mark.parametrize(
     "service,kind,attribute,previous,identifier",
     [
+        ("security-group", "EC2.SecurityGroup", "Id", "`sg-12345678`", "sg-87654321"),
+        ("security-group", "EC2.SecurityGroupIngress", "Id", "`sgr-12345678`", "sgr-87654321"),
+        ("security-group", "EC2.SecurityGroupEgress", "Id", None, "sgr-87654321"),
         ("vpc", "EC2.VPC", "VpcId", None, "vpc-0123456789abcdef0"),
         ("route53", "Route53.HostedZone", "Id", "`PENDING_DEPLOY`", "Z0123456789"),
         ("route53", "Route53.HostedZone", "Id", "`ZOLD`", "Z0123456789"),

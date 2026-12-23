@@ -1015,6 +1015,22 @@ class Resource:
                 if item["category"] not in {REFERENCE_PENDING_DEPLOY, REFERENCE_UNRESOLVED}
             ]
         )
+        if (
+            not self.ctx.import_mode
+            and self.spec.get("resourceMode", "CREATE") == "CREATE"
+            and self.kind in {"EC2.SecurityGroupIngress", "EC2.SecurityGroupEgress"}
+            and row["property"]
+            in {
+                self.kind + ".GroupId",
+                self.kind + ".SourceSecurityGroupId",
+                self.kind + ".DestinationSecurityGroupId",
+            }
+            and is_reference(value)
+        ):
+            group = self.reference(value)
+            if group.kind != "EC2.SecurityGroup":
+                raise Unresolved("rule reference must identify a security group")
+            return group.identity()
         for result in results.values():
             if result.status != "resolved":
                 raise Unresolved(
@@ -1183,6 +1199,11 @@ def compare_resource(ctx, resource, *, indexed_rows=None):
     grouped = defaultdict(list)
     for rid, row in resource.rows:
         grouped[row["property"]].append((rid, row))
+    create_rule = (
+        resource.kind in {"EC2.SecurityGroupIngress", "EC2.SecurityGroupEgress"}
+        and not ctx.import_mode
+        and resource.spec.get("resourceMode", "CREATE") == "CREATE"
+    )
     expected, actual, pending = {}, {}, {}
     parsed = []
     mapped_value = _imports_aws_mapping_compare.value
@@ -1213,7 +1234,12 @@ def compare_resource(ctx, resource, *, indexed_rows=None):
         if definition is None:
             raise ValueError("missing AWS Compare Mapping: " + prop)
         field = definition.field
-        if field.classification != "supported":
+        rule_path = (
+            resource.module.RULE_PATHS.get(prop.removeprefix(resource.kind + "."))
+            if create_rule and mapping.getters[field.getter]["kind"] == "cloudcontrol"
+            else None
+        )
+        if field.classification != "supported" and not rule_path:
             results.append(
                 {**item, "status": field.classification, "reason": field.reason}
             )
@@ -1225,7 +1251,11 @@ def compare_resource(ctx, resource, *, indexed_rows=None):
             item["designValue"] = None
         start = len(ctx.trace)
         try:
-            response, value = mapped_value(ctx, resource, mapping, definition, prop)
+            if rule_path:
+                response = ctx.fetch(resource, "rule")
+                value = select(response, rule_path)
+            else:
+                response, value = mapped_value(ctx, resource, mapping, definition, prop)
             returned_identifier = isinstance(value, str) and bool(value)
             if prop == "DataZone.Domain.DomainVersion" and (
                 value is None or value == MISSING
@@ -1382,6 +1412,23 @@ def compare_resource(ctx, resource, *, indexed_rows=None):
                         "reason": "resource identifier; not a desired configuration value",
                     }
                 )
+                if (
+                    create_rule
+                    and resource.kind + ".Description" not in grouped
+                    and response.get("Description") is not None
+                ):
+                    results.append(
+                        {
+                            **item,
+                            "propertiesKey": resource.kind + ".Description",
+                            "modelKeys": [],
+                            "source": [],
+                            "status": "difference",
+                            "designValue": None,
+                            "awsValue": redacted(response["Description"]),
+                            "apis": ctx.trace[start:],
+                        }
+                    )
                 continue
             if field.norm == "kms_arn":
                 try:

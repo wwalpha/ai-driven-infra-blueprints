@@ -17,6 +17,8 @@ from model.identity import Resolver
 from model.reference_nodes import parse
 from model.reference_values import reference_value
 from support.check_model_aws_fixtures import (
+    ACCOUNT,
+    PATCHES,
     REPRESENTATIVES,
     FakeResource,
     Path,
@@ -51,7 +53,10 @@ def no_sdk_clients():
 
 
 @pytest.mark.usefixtures("no_sdk_clients")
-def check_service_adapters(tmp_path):
+def check_service_adapters(tmp_path, monkeypatch):
+    monkeypatch.setitem(PATCHES, ("ec2", "describe_security_groups"), {"SecurityGroups.OwnerId": ACCOUNT, "SecurityGroups.GroupId": "sg-12345678"})
+    monkeypatch.setitem(PATCHES[("ec2", "describe_security_group_rules")],
+                        "SecurityGroupRules.SecurityGroupRuleId", "sgr-12345678")
     root = tmp_path
     # Every supported field is extracted from a real botocore-validated SDK
     # response after executing the service's fetch adapter. These are not stubs
@@ -89,6 +94,8 @@ def check_service_adapters(tmp_path):
             ctx.egress = False
             ctx.verify()
             resource = FakeResource(ctx, service, owner)
+            if kind == "EC2.SecurityGroup":
+                resource.current = lambda prop: "sg-12345678"
             if kind == "QuickSight.Group":
                 original_value = resource.value
                 resource.value = (
@@ -96,7 +103,7 @@ def check_service_adapters(tmp_path):
                     if prop == "Namespace"
                     else original_value(prop, norm)
                 )
-            if kind == "EC2.SecurityGroupEgress":
+            if kind in {"EC2.SecurityGroupEgress", "EC2.SecurityGroupIngress"}:
                 resource.rows.extend(
                     (name, {"property": kind + "." + name, "value": "fixture"})
                     for name in ("IpProtocol", "CidrIp")
@@ -186,6 +193,8 @@ def check_service_adapters(tmp_path):
                 kind + "." + prop,
                 expected if state != "difference" else different,
             )
+            if kind == "EC2.SecurityGroup":
+                resource.current = lambda prop: "sg-12345678"
             results = m.compare_resource(ctx, resource)
             wanted = {
                 "missing": "resource_missing",
