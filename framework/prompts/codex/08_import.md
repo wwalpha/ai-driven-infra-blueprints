@@ -27,13 +27,14 @@ Never edit generated Markdown/JSON directly, including during display recovery.
 
 ## Phase order
 
+Paths shown below start at the repository root. Markdown links resolve relative to this prompt.
 Read this entry once. Read the linked phase documents at the indicated step, including their child sections. On resume use the same evidence and check the prerequisites for the resumed phase.
 For dry runs read [Dry-run and result](#dry-run-and-result) before acquisition. For interrupted transactions use its recovery procedure before proceeding.
 
 1. Complete [Read first](#read-first) and [Task and acquisition](#task-and-acquisition) below. Stop on incomplete acquisition.
-2. Before asking selection questions or editing a candidate, follow [selection and references](import/selection.md).
-3. Before presenting the candidate, follow [full Review and consent](import/review.md). Rebuild Review after changes. Pending or cancelled consent never authorizes publication.
-4. For an approved normal save only, follow [publication and display](import/publication.md). For display recovery use the same document without repeating the source save.
+2. Before asking selection questions or editing a candidate, open [`framework/prompts/codex/import/selection.md`](import/selection.md) for selection and references.
+3. Before presenting the candidate, open [`framework/prompts/codex/import/review.md`](import/review.md) for full Review and consent. Rebuild Review after changes. Pending or cancelled consent never authorizes publication.
+4. For an approved normal save only, open [`framework/prompts/codex/import/publication.md`](import/publication.md) for publication and display. For display recovery use the same document without repeating the source save.
 5. Report the [result](#dry-run-and-result) before moving to another requested service.
 
 ## Read first

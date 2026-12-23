@@ -3,12 +3,13 @@ name: import
 description: Acquire once, let any LLM agent ask and checkpoint Human chat selections (including explicit bind), present the complete normalized Review, and obtain explicit Human final consent in chat before one service publication. Follow 08_import for the conversational consent and Review integrity boundary, pre-save checks and sequential single-service workflow. Never directly edit generated design Markdown/JSON.
 ---
 
-Start with [08_import](../../../framework/prompts/codex/08_import.md). Read its common instructions and follow [Phase order](../../../framework/prompts/codex/08_import.md#phase-order) for each service.
-Treat Skill arguments as inputs. The entry and its selected phase documents are the authoritative workflow.
-Stop if a required phase or reference is missing. Do not skip Review or infer consent on resume.
-Follow its phase-specific reads; reuse unchanged rules already read in this execution.
-The retained `codex/08_import.md` path is shared by GitHub Copilot, Codex, Claude Code
-and other agents. Use ordinary agent chat; a product-specific question UI is optional.
+Start at the repository root. Open [`framework/prompts/codex/08_import.md`](../../../framework/prompts/codex/08_import.md) and read its common instructions.
+For each service follow [Phase order](../../../framework/prompts/codex/08_import.md#phase-order). Open only the current phase under
+`framework/prompts/codex/import/`. The Skill directory contains only this entry point.
+
+Treat Skill arguments as inputs. The prompt and its selected phase documents define the workflow.
+Stop if a required reference is missing. Reuse unchanged rules already read in this execution.
+Do not skip Review or infer consent on resume. All agents use the same prompt and ordinary chat. Product-specific question widgets are optional.
 No IDE, agent SDK or operating system is required by the Import approval contract.
 
 Examples:
