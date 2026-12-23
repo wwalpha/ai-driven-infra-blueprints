@@ -701,8 +701,14 @@ def fixture_coverage(root):
             for service, types in report["comparisonResourceTypes"].items()
             if service != "cloudformation-stacks"
         )
-        == 96,
-        "96 mapped comparison types, independent of include",
+        == 99,
+        "99 mapped comparison types, independent of include",
+    )
+    check(
+        {"EC2.VPCEndpointService", "EC2.VPCEndpointServicePermissions"}
+        <= set(report["comparisonResourceTypes"]["ec2"])
+        and "EC2.VPCEndpoint" in report["comparisonResourceTypes"]["vpc-endpoint"],
+        "provider resources remain distinct from consumer endpoints",
     )
     check(
         report["comparisonResourceTypes"]["cloudformation-stacks"]

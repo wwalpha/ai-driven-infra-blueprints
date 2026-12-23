@@ -17,13 +17,15 @@ from design.document import DesignIndex, model_reference_tables
 from model.core import entries
 from model.display import catalog_display_rows, display_rows, reference_rows
 from model.identity import Resolver
+from model.importing.approval import validate_reference_proposal
 from model.projection import reference_display
 from model.reference_nodes import nodes, parse, receiving_property, resolve
-from model.render import generate_files, generate_markdown
+from model.render import generate_files, generate_markdown, markdown_for
+from model.validations.full_inputs import check_model_inputs as validate_inputs
 from model.validations.json_settings import validate_json_settings
 from services.reference_engine import REFERENCES
 from services.registry import REGISTRY
-from support.model_design_fixtures import collapsed_json
+from support.model_design_fixtures import STACK_VALUES, collapsed_json, model
 from support.model_reference_fixtures import (
     FRAMEWORK,
     comparison,
@@ -34,9 +36,12 @@ from support.model_reference_fixtures import (
     save,
     write,
 )
+from support.model_sources import write_model
 from utils.aws_mappings import mapping_alias
 from utils.cloudformation.inputs import Blocked
 from utils.iac_values import Expression, ResourceReference
+
+from model import dependency_index
 
 if not __debug__:
     raise SystemExit("Focused checks require assertions; run without -O")
@@ -301,6 +306,31 @@ def test_registered_contract_route(models, prop, producer, attribute):
 @pytest.mark.parametrize(
     "kind,path,producer,attribute",
     [
+        (
+            "EC2.VPCEndpointService",
+            "NetworkLoadBalancerArns[]",
+            "ElasticLoadBalancingV2.LoadBalancer",
+            "LoadBalancerArn",
+        ),
+        (
+            "EC2.VPCEndpointService",
+            "GatewayLoadBalancerArns[]",
+            "ElasticLoadBalancingV2.LoadBalancer",
+            "LoadBalancerArn",
+        ),
+        (
+            "EC2.VPCEndpointServicePermissions",
+            "ServiceId",
+            "EC2.VPCEndpointService",
+            "ServiceId",
+        ),
+        ("EC2.VPCEndpointServicePermissions", "AllowedPrincipals[]", "IAM.Role", "Arn"),
+        (
+            "ElasticLoadBalancingV2.Listener",
+            "DefaultActions[].TargetGroupArn",
+            "ElasticLoadBalancingV2.TargetGroup",
+            "TargetGroupArn",
+        ),
         (
             "ECS.Service",
             "NetworkConfiguration.AwsvpcConfiguration.SecurityGroups[]",
@@ -935,13 +965,161 @@ INVENTORY = json.loads(
 )["resources"]
 
 
+def test_privatelink_model_chain(models):
+    """Validate CREATE placement and render linked ELB and EC2 properties without physical ARNs."""
+    elb = "elastic-load-balancing-v2"
+    lb = "ElasticLoadBalancingV2.LoadBalancer"
+    tg = "ElasticLoadBalancingV2.TargetGroup"
+    listener = "ElasticLoadBalancingV2.Listener"
+    service = "EC2.VPCEndpointService"
+    permissions = service + "Permissions"
+    directory = models / "model/qa/team"
+    write_model(directory / "cloudformation-stacks.properties", STACK_VALUES)
+
+    def ref(kind, attribute):
+        return reference(kind.replace(".", "_") + "_001", attribute)
+
+    def create(owner, resources):
+        values = {}
+        for index, (kind, fields) in enumerate(resources.items(), 1):
+            rows = [
+                (
+                    key,
+                    "`"
+                    + (value if isinstance(value, str) else json.dumps(value))
+                    + "`",
+                    "設定値",
+                )
+                for key, value in fields.items()
+            ]
+            item = model(
+                owner,
+                kind,
+                fields.get("Name", kind),
+                rows,
+                logical_id=kind.split(".")[1],
+            )
+            for key, value in item.items():
+                if key.startswith(
+                    ("desired.resource.", "desired.row.", "display.resource.")
+                ):
+                    key = key.replace(".001.", f".{index:03d}.").replace(
+                        ".001-", f".{index:03d}-"
+                    )
+                values[key] = value
+        values["desired.service.identity.lastAllocated"] = json.dumps(
+            dict.fromkeys(resources, 1)
+        )
+        values[f"desired.service.{owner}.ownedCatalogResourceTypes"] = ",".join(
+            resources
+        )
+        return values
+
+    balancer = ref(lb, "LoadBalancerArn")
+    network = create(
+        elb,
+        {
+            lb: dict(
+                Name="nlb-app-qa-web-01",
+                Type="network",
+                Scheme="internal",
+                EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic="on",
+            ),
+            tg: dict(
+                Name="tgp-app-qa-web-01", TargetType="ip", Protocol="TCP", Port=443
+            ),
+            listener: dict(
+                LoadBalancerArn=balancer,
+                Protocol="TCP",
+                Port=443,
+                DefaultActions=[
+                    {"Type": "forward", "TargetGroupArn": ref(tg, "TargetGroupArn")}
+                ],
+            ),
+        },
+    )
+    endpoint = ref(service, "ServiceId")
+    access = create(
+        "ec2",
+        {
+            service: dict(
+                ServiceId=endpoint,
+                AcceptanceRequired=True,
+                NetworkLoadBalancerArns=[balancer],
+            ),
+            permissions: dict(
+                ServiceId=endpoint, AllowedPrincipals=["arn:aws:iam::123456789012:root"]
+            ),
+        },
+    )
+    access["observed.row.001-001.value"] = "`PENDING_DEPLOY`"
+    services = {elb: network, "ec2": access}
+    for owner, values in services.items():
+        write_model(directory / f"{owner}.properties", values)
+    dependency_index.rebuild(models)
+    for owner, values in services.items():
+        path = directory / f"{owner}.properties"
+        findings = validate_inputs(path, values, models, definitions_root=FRAMEWORK)
+        assert not findings.errors
+        before = path.read_bytes()
+        view = markdown_for(models / f"docs/designs/qa/team/{owner}.md", values, models)
+        assert path.read_bytes() == before
+        assert "#" + network["desired.resource.001.anchor"] in view
+        if owner == "ec2":
+            assert "#" + access["desired.resource.001.anchor"] in view
+
+
+def test_endpoint_permissions_mixed_references(models):
+    """Combine a Role reference with an account context inside one JSON array."""
+    kind = "EC2.VPCEndpointServicePermissions"
+    role = reference("IAM_Role_001", "Arn")
+    root = "arn:aws:iam::123456789012:root"
+    scope, values = resource_values(models, "iam", "IAM.Role", attribute="RoleName")
+    values["desired.row.001-001.value"] = "`reader`"
+    write(scope, values)
+    scope, values = resource_values(models, "ec2", kind, attribute="ServiceId")
+    values["desired.row.001-001.value"] = "`vpce-svc-0123456789abcdef0`"
+    key = "desired.row.001-002.value"
+    values[key] = "`" + json.dumps([role, root]) + "`"
+    values["desired.row.001-002.property"] = kind + ".AllowedPrincipals"
+    values["desired.row.001-002.comment"] = "接続許可先"
+    values = validate_reference_proposal(
+        {
+            "account": {
+                "consumerKey": key,
+                "text": "123456789012",
+                "occurrence": "1",
+                "producerKind": "context",
+                "producerScope": "qa/team",
+                "pointer": "/1",
+                "contextProperty": "executionAccountId",
+                "format": "literal",
+                "labelPolicy": "none",
+            }
+        },
+        values,
+    )
+    save(scope, values)
+    original = scope.path.read_bytes()
+    shown = reference_display(values, scope.path, models)
+    assert json.loads(shown[key].strip("`")) == [
+        "arn:aws:iam::123456789012:role/reader",
+        root,
+    ]
+    assert scope.path.read_bytes() == original and b":role/reader" not in original
+    with pytest.raises(ValueError):
+        Resolver(models).validate_attribute(
+            "EC2.VPCEndpoint", "Id", field=kind + ".ServiceId"
+        )
+
+
 def test_inventory_is_exactly_the_supported_framework_types():
     catalog = DesignSchemaCatalog(FRAMEWORK)
     types = {
         kind.removeprefix("AWS::").replace("::", ".") for kind in catalog.resource_types
     }
     assert set(INVENTORY) == types | set(catalog.api_schemas)
-    assert (len(types), len(catalog.api_schemas)) == (201, 2)
+    assert (len(types), len(catalog.api_schemas)) == (203, 2)
 
 
 @pytest.mark.parametrize("kind", sorted(INVENTORY))

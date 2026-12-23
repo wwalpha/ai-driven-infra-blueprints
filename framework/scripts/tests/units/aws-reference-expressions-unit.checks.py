@@ -48,7 +48,6 @@ REF_ATTRIBUTES = {
 }
 
 
-
 CONTEXT = "arn:aws:{service}:ap-northeast-1:123456789012:{tail}"
 CASES = [
     (
@@ -662,6 +661,41 @@ def test_producer_proof_cannot_be_replaced_by_a_matching_name(models, fault):
     assert inputs.reference_same(arn, symbol, "Glue.Job", "DefaultArguments") is None
 
 
+@pytest.mark.parametrize(
+    "kind,attribute,receiver,path",
+    [
+        (
+            "EC2.VPCEndpointService",
+            "ServiceId",
+            "EC2.VPCEndpointServicePermissions",
+            "ServiceId",
+        ),
+        (
+            "ElasticLoadBalancingV2.LoadBalancer",
+            "LoadBalancerArn",
+            "EC2.VPCEndpointService",
+            "NetworkLoadBalancerArns[]",
+        ),
+    ],
+)
+def test_privatelink_stack_returns(models, kind, attribute, receiver, path):
+    """Ref, GetAtt and exported values must preserve the producer identity."""
+    inputs, _ = producer(models, kind, {})
+    get = {"Fn::GetAtt": ["Resource001", attribute]}
+    inputs.stack_inputs["producer"][0]["Outputs"] = {
+        "Value": {"Value": get, "Export": {"Name": "EndpointInput"}}
+    }
+    ref = inputs.evaluate("producer", {"Ref": "Resource001"})
+    assert ref["$attribute"] == attribute
+    for actual in (
+        inputs.evaluate("producer", get),
+        inputs.evaluate("consumer", {"Fn::ImportValue": "EndpointInput"}),
+    ):
+        assert inputs.reference_same(ref, actual, receiver, path) is True
+    with pytest.raises((Blocked, ValueError)):
+        inputs.evaluate("producer", {"Fn::GetAtt": ["Resource001", "ServiceName"]})
+
+
 def test_arn_contract_inventory_covers_every_derivable_type():
     catalog = DesignSchemaCatalog(FRAMEWORK)
     generated = {
@@ -674,7 +708,7 @@ def test_arn_contract_inventory_covers_every_derivable_type():
         )
     }
     assert {kind for kind, _, _ in CASES} == ARN_SHAPES.keys() - generated
-    assert len(catalog.resource_types) == 201
+    assert len(catalog.resource_types) == 203
     assert set(catalog.api_schemas) == {"Macie.ClassificationJob", "QuickSight.Group"}
     assert all(
         "AWS::" + kind.replace(".", "::") in catalog.resource_types

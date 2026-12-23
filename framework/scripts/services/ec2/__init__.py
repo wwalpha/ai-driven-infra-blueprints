@@ -42,6 +42,8 @@ DECLARATION = ServiceDeclaration(
         "EC2.VPCBlockPublicAccessExclusion",
         "EC2.VPCBlockPublicAccessOptions",
         "EC2.VPCEndpoint",
+        "EC2.VPCEndpointService",
+        "EC2.VPCEndpointServicePermissions",
         "EC2.VPNGateway",
         "EC2.VPCGatewayAttachment",
     ),

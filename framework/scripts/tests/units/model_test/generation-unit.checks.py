@@ -95,6 +95,39 @@ class DataZoneDomainTests(unittest.TestCase):
         assert_result(actual, fixture)
 
 
+@pytest.mark.parametrize("permissions", [False, True])
+def test_endpoint_service_audit(tmp_path, permissions):
+    """The standalone audit selects each provider by its own ServiceId contract."""
+    kind = "EC2.VPCEndpointService" + ("Permissions" if permissions else "")
+    logical = kind.replace(".", "_") + "_001"
+    identifier = "vpce-svc-0123456789abcdef0"
+    rows = {"ServiceId": identifier}
+    if permissions:
+        rows["AllowedPrincipals"] = ["arn:aws:iam::123456789012:root"]
+    else:
+        rows["AcceptanceRequired"] = False
+    response = {"ResourceDescription": {"Properties": json.dumps(rows)}}
+    if not permissions:
+        rows["ServiceId"] = ReferenceFixture.ref(logical, "ServiceId")
+    model = ReferenceFixture.model(kind, logical, rows)
+    if not permissions:
+        model["observed.row.001-001.value"] = f"`{identifier}`"
+    inputs = {
+        "project": load_fixture("codebuild/boolean")[0]["project"],
+        "service": "ec2",
+        "model": model,
+    }
+    namespace = generated(prepare(tmp_path, inputs), tmp_path)
+    cli = CLI({("cloudcontrol", "get-resource"): response})
+    _, _, records = namespace["audit"](namespace["SNAPSHOT"], None, cli)
+    assert {row["propertiesKey"]: row["status"] for row in records} == {
+        kind + "." + key: "match" for key in rows
+    }
+    assert [args for api, args, _ in cli.calls if api[0] != "sts"] == [
+        {"TypeName": "AWS::" + kind.replace(".", "::"), "Identifier": identifier}
+    ]
+
+
 def _datazone_inputs(kind):
     inputs = load_fixture("datazone/version")[0]
     logical = "DataZone_" + kind + "_001"

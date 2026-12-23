@@ -86,6 +86,8 @@
     "AWS::EC2::VPCBlockPublicAccessOptions": "aws-ec2-vpcblockpublicaccessoptions.json",
     "AWS::EC2::VPCCidrBlock": "aws-ec2-vpccidrblock.json",
     "AWS::EC2::VPCEndpoint": "aws-ec2-vpcendpoint.json",
+    "AWS::EC2::VPCEndpointService": "aws-ec2-vpcendpointservice.json",
+    "AWS::EC2::VPCEndpointServicePermissions": "aws-ec2-vpcendpointservicepermissions.json",
     "AWS::EC2::VPCGatewayAttachment": "aws-ec2-vpcgatewayattachment.json",
     "AWS::EC2::VPNGateway": "aws-ec2-vpngateway.json",
     "AWS::ECR::Repository": "aws-ecr-repository.json",

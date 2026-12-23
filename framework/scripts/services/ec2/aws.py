@@ -5,6 +5,8 @@ from model.adapters.aws import AcquisitionError, Unresolved, one
 APIS = {("ec2", "describe_instances"), ("ec2", "describe_volumes")}
 CLOUDCONTROL_RESOURCE_TYPES = frozenset(
     {
+        "EC2.VPCEndpointService",
+        "EC2.VPCEndpointServicePermissions",
         "EC2.TransitGateway",
         "EC2.TransitGatewayRouteTable",
         "EC2.TransitGatewayRoute",

@@ -29,6 +29,8 @@ REFERENCES = ReferenceTables(
         "EC2.LaunchTemplate": "LaunchTemplateId",
         "EC2.NatGateway": "NatGatewayId",
         "EC2.VPCEndpoint": "Id",
+        "EC2.VPCEndpointService": "ServiceId",
+        "EC2.VPCEndpointServicePermissions": "Ref",
         "EC2.TransitGateway": "Id",
         "EC2.EIP": "PublicIp",
         "EC2.SubnetRouteTableAssociation": "Id",
@@ -77,6 +79,19 @@ REFERENCES = ReferenceTables(
         },
     },
     reference_properties={
+        "EC2.VPCEndpointService.NetworkLoadBalancerArns[]": (
+            "ElasticLoadBalancingV2.LoadBalancer",
+            "LoadBalancerArn",
+        ),
+        "EC2.VPCEndpointService.GatewayLoadBalancerArns[]": (
+            "ElasticLoadBalancingV2.LoadBalancer",
+            "LoadBalancerArn",
+        ),
+        "EC2.VPCEndpointServicePermissions.ServiceId": (
+            "EC2.VPCEndpointService",
+            "ServiceId",
+        ),
+        "EC2.VPCEndpointServicePermissions.AllowedPrincipals[]": ("IAM.Role", "Arn"),
         "EC2.Instance.BlockDeviceMappings[].Ebs.KmsKeyId": (
             ("KMS.Key", "KMS.Alias"),
             None,
@@ -208,6 +223,11 @@ REFERENCES = ReferenceTables(
             "ExclusionId",
             "arn:{partition}:ec2:{region}:{account}:vpc-block-public-access-exclusion/{id}",
             {"id": "[a-z0-9-]+"},
+        ),
+        "EC2.VPCEndpointService": (
+            "ServiceId",
+            "arn:{partition}:ec2:{region}:{account}:vpc-endpoint-service/{id}",
+            {"id": "vpce-svc-[a-z0-9]+"},
         ),
         "EC2.VPCEndpoint": (
             "Id",

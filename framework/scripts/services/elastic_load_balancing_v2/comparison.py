@@ -4,6 +4,7 @@ from comparison.methods import properties
 
 RULES = {
     "ElasticLoadBalancingV2.Listener": properties(
+        references="LoadBalancerArn",
         objects="""
             Certificates[]
             ListenerAttributes[]
@@ -21,7 +22,6 @@ RULES = {
             Certificates[].CertificateArn
             ListenerAttributes[].Key
             ListenerAttributes[].Value
-            LoadBalancerArn
             MutualAuthentication.AdvertiseTrustStoreCaNames
             MutualAuthentication.IgnoreClientCertificateExpiry
             MutualAuthentication.Mode

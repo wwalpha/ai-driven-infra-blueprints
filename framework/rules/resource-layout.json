@@ -101,6 +101,8 @@
   "EC2.VPCBlockPublicAccessOptions": "independent",
   "EC2.VPCCidrBlock": "independent",
   "EC2.VPCEndpoint": "independent",
+  "EC2.VPCEndpointService": "independent",
+  "EC2.VPCEndpointServicePermissions": "independent",
   "EC2.VPNGateway": "independent",
   "EC2.VPCGatewayAttachment": "independent",
   "ECR.Repository": "independent",

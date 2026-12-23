@@ -189,7 +189,7 @@ def check_v3_registry():
         getters,
         len(apis),
         len(set(apis)),
-    ) == (201, 53, 51, 66, 88, 87)
+    ) == (204, 53, 51, 66, 88, 87)
     stack = m.service_module("cloudformation-stacks")
     assert stack.STACK_TYPE == "CloudFormation.Stack"
     assert all(
@@ -232,6 +232,42 @@ def check_v3_registry():
     }
     assert sum(map(len, tgw_properties.values())) == 18
     baseline_properties = deepcopy(properties)
+    # Check additions separately before comparing the pre-existing registry snapshot.
+    for kind in ("EC2.VPCEndpointService", "EC2.VPCEndpointServicePermissions"):
+        getter = "provider-" + kind.lower().replace(".", "-")
+        definition = definitions["ec2"].pop(getter)
+        assert definition["identifier"] == ["/properties/ServiceId"]
+        assert definition["resourceType"] == kind
+        fields = baseline_properties["ec2"].pop(kind)
+        for path, field in fields.items():
+            assert field["model"]["include"] and field["display"]["show"]
+            if path == "ContributorInsightsEnabled":
+                assert field["access"] == ["write-only"] and "aws" not in field
+            else:
+                assert field["aws"] == {
+                    "getter": getter,
+                    "path": path,
+                    "normalize": "set"
+                    if path in {
+                        "SupportedRegions",
+                        "SupportedIpAddressTypes",
+                        "AllowedPrincipals",
+                        "TransitGatewayAttachmentAllowedPrincipals",
+                    }
+                    else "typed",
+                }
+    for resource, paths in {
+        "Listener": "DefaultActions LoadBalancerArn Port Protocol",
+        "LoadBalancer": "Name Type Scheme SecurityGroups[] Subnets[] EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic IpAddressType",
+        "TargetGroup": "Name TargetType Targets[].Id Targets[].Port Targets[].AvailabilityZone Port Protocol VpcId",
+    }.items():
+        fields = baseline_properties["elastic-load-balancing-v2"][
+            "ElasticLoadBalancingV2." + resource
+        ]
+        for path in paths.split() + ["Tags[].Key", "Tags[].Value"]:
+            field = fields[path]
+            assert field["model"]["include"] and field["display"]["show"]
+            field["model"]["include"] = field["display"]["show"] = False
     auto_mount = baseline_properties["sagemaker"]["SageMaker.Domain"][
         "DefaultUserSettings.AutoMountHomeEFS"
     ]
@@ -745,11 +781,11 @@ def check_v3_registry():
     for values, expected in [
         (
             baseline_properties,
-            "01a3b7300911b4d806e68fc6befcb74d6a0a0f38d9c1f0ed4f46c47dd4826960",
+            "5256494896426d21fefb9ae08fa4dedabf26ccb1e22b27cc89c487953b7c7c1d",
         ),
         (
             definitions,
-            "1d85f271be7b8d688df6d45d3a098285adf73b6459edafc7aaa6a30d30308d82",
+            "73157c1420bb35fed8540f4892c4060cf3f0dff66d4d8c9febe8bec4dcef217b",
         ),
         (metadata, "6ddf2190bf6c29c9615b5fad44deb27f8b33007f9fd8b4596be89630da10869b"),
     ]:

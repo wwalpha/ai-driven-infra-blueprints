@@ -2771,6 +2771,57 @@ def test_pipeline_action_catalog_order_and_event_target_display():
     ]
 
 
+@pytest.mark.parametrize("acceptance", [True, False])
+def test_endpoint_service_design(tmp_path, acceptance):
+    """Render provider settings and compare native booleans and principal sets."""
+    catalog = DesignSchemaCatalog(ROOT)
+    service = "EC2.VPCEndpointService"
+    permissions = service + "Permissions"
+    principals = [
+        "arn:aws:iam::123456789012:root",
+        "arn:aws:iam::123456789012:role/reader",
+    ]
+    for kind, fields in (
+        (
+            service,
+            [
+                ("AcceptanceRequired", "`" + json.dumps(acceptance) + "`", "承認要否"),
+                ("SupportedIpAddressTypes", '`["ipv4"]`', "対応形式"),
+            ],
+        ),
+        (
+            permissions,
+            [
+                ("ServiceId", "`vpce-svc-0123456789abcdef0`", "サービス"),
+                ("AllowedPrincipals", "`" + json.dumps(principals) + "`", "許可先"),
+            ],
+        ),
+    ):
+        values = model("ec2", kind, kind, fields)
+        assert validate_required_properties(values, ROOT) == []
+        markdown = markdown_for(tmp_path / "docs/designs/dev/team/ec2.md", values, ROOT)
+        assert values["desired.resource.001.anchor"] in markdown
+        assert all(field in markdown for field, _, _ in fields)
+    with pytest.raises(KeyError):
+        catalog.property_schema(service, "ServiceName")
+    assert catalog.required_properties(permissions) == {"ServiceId"}
+    assert catalog.typed_literal_errors(service, "AcceptanceRequired", 1)
+    assert catalog.typed_literal_errors(permissions, "AllowedPrincipals", principals[0])
+    assert catalog.typed_literal_errors(service, "SupportedIpAddressTypes", ["other"])
+    assert not compare_values(
+        acceptance,
+        not acceptance,
+        "AcceptanceRequired",
+        rules=REGISTRY.require_comparison(service),
+    ).equal
+    assert compare_values(
+        principals,
+        principals[::-1],
+        "AllowedPrincipals",
+        rules=REGISTRY.require_comparison(permissions),
+    ).equal
+
+
 def test_logs_account_policy_string(tmp_path):
     """Keep the masking JSON as one string through design and IaC comparison."""
     kind = "Logs.AccountPolicy"

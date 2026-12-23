@@ -22,6 +22,14 @@ REFERENCES = ReferenceTables(
         "ElasticLoadBalancingV2.LoadBalancer.Subnets[]",
     },
     reference_properties={
+        "ElasticLoadBalancingV2.Listener.LoadBalancerArn": (
+            "ElasticLoadBalancingV2.LoadBalancer",
+            "LoadBalancerArn",
+        ),
+        "ElasticLoadBalancingV2.Listener.DefaultActions[].TargetGroupArn": (
+            "ElasticLoadBalancingV2.TargetGroup",
+            "TargetGroupArn",
+        ),
         "ElasticLoadBalancingV2.LoadBalancer.SecurityGroups[]": (
             "EC2.SecurityGroup",
             "GroupId",

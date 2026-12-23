@@ -3,7 +3,7 @@
 import re
 
 from comparison.contracts import ResourceContract
-from comparison.methods import properties
+from comparison.methods import UNORDERED, properties
 from contracts.model import MODEL_PENDING_DEPLOY, MODEL_UNSET
 from utils.cloudformation.inputs import Blocked, output_value, resolve_value
 from utils.iac_values import ResourceReference
@@ -788,6 +788,13 @@ RULES = {
             InternetGatewayBlockMode
         """,
     ),
+    "EC2.VPCEndpointService": properties(
+        scalars="AcceptanceRequired ContributorInsightsEnabled PayerResponsibility PrivateDnsName Tags[].Key Tags[].Value",
+        objects="Tags[]",
+        ordered="NetworkLoadBalancerArns GatewayLoadBalancerArns",
+        tags="Tags",
+    ),
+    "EC2.VPCEndpointServicePermissions": properties(references="ServiceId"),
     "EC2.VPCEndpoint": properties(
         objects="""
             DnsOptions
@@ -824,3 +831,8 @@ RULES = {
         """,
     ),
 }
+
+for field in ("SupportedIpAddressTypes", "SupportedRegions"):
+    RULES["EC2.VPCEndpointService"][field] = UNORDERED
+for field in ("AllowedPrincipals", "TransitGatewayAttachmentAllowedPrincipals"):
+    RULES["EC2.VPCEndpointServicePermissions"][field] = UNORDERED

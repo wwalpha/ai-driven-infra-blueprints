@@ -49,8 +49,8 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-listener, path: 'Certificates[].CertificateArn', normalize: typed}
       DefaultActions:
-        model: {include: false}
-        display: {show: false, name: DefaultActions}
+        model: {include: true}
+        display: {show: true, name: DefaultActions}
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-listener, path: DefaultActions, normalize: typed}
       ListenerAttributes[].Key:
@@ -64,8 +64,8 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-listener, path: 'ListenerAttributes[].Value', normalize: typed}
       LoadBalancerArn:
-        model: {include: false}
-        display: {show: false, name: LoadBalancerArn}
+        model: {include: true}
+        display: {show: true, name: LoadBalancerArn}
         access: [create-only]
         aws: {getter: provider-elasticloadbalancingv2-listener, path: LoadBalancerArn, normalize: typed}
       MutualAuthentication.AdvertiseTrustStoreCaNames:
@@ -89,13 +89,13 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-listener, path: MutualAuthentication.TrustStoreArn, normalize: typed}
       Port:
-        model: {include: false}
-        display: {show: false, name: Port}
+        model: {include: true}
+        display: {show: true, name: Port}
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-listener, path: Port, normalize: typed}
       Protocol:
-        model: {include: false}
-        display: {show: false, name: Protocol}
+        model: {include: true}
+        display: {show: true, name: Protocol}
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-listener, path: Protocol, normalize: typed}
       SslPolicy:
@@ -104,13 +104,13 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-listener, path: SslPolicy, normalize: typed}
       Tags[].Key:
-        model: {include: false}
-        display: {show: false, name: 'Tags[].Key'}
+        model: {include: true}
+        display: {show: true, name: 'Tags[].Key'}
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-listener, path: 'Tags[].Key', normalize: typed}
       Tags[].Value:
-        model: {include: false}
-        display: {show: false, name: 'Tags[].Value'}
+        model: {include: true}
+        display: {show: true, name: 'Tags[].Value'}
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-listener, path: 'Tags[].Value', normalize: typed}
   ElasticLoadBalancingV2.ListenerCertificate:
@@ -184,8 +184,8 @@ resourceTypes:
   ElasticLoadBalancingV2.LoadBalancer:
     properties:
       Name:
-        model: {include: false}
-        display: {show: false, name: Name}
+        model: {include: true}
+        display: {show: true, name: Name}
         access: [create-only]
         aws: {getter: provider-elasticloadbalancingv2-loadbalancer, path: Name, normalize: typed}
       EnableCapacityReservationProvisionStabilize:
@@ -204,13 +204,13 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-loadbalancer, path: EnablePrefixForIpv6SourceNat, normalize: typed}
       EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic:
-        model: {include: false}
-        display: {show: false, name: EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic}
+        model: {include: true}
+        display: {show: true, name: EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic}
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-loadbalancer, path: EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic, normalize: typed}
       IpAddressType:
-        model: {include: false}
-        display: {show: false, name: IpAddressType}
+        model: {include: true}
+        display: {show: true, name: IpAddressType}
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-loadbalancer, path: IpAddressType, normalize: typed}
       Ipv4IpamPoolId:
@@ -234,13 +234,13 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-loadbalancer, path: MinimumLoadBalancerCapacity.CapacityUnits, normalize: typed}
       Scheme:
-        model: {include: false}
-        display: {show: false, name: Scheme}
+        model: {include: true}
+        display: {show: true, name: Scheme}
         access: [create-only]
         aws: {getter: provider-elasticloadbalancingv2-loadbalancer, path: Scheme, normalize: typed}
       SecurityGroups[]:
-        model: {include: false}
-        display: {show: false, name: 'SecurityGroups[]'}
+        model: {include: true}
+        display: {show: true, name: 'SecurityGroups[]'}
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-loadbalancer, path: 'SecurityGroups[]', normalize: typed}
       SubnetMappings[].AllocationId:
@@ -269,30 +269,30 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-loadbalancer, path: 'SubnetMappings[].SubnetId', normalize: typed}
       Subnets[]:
-        model: {include: false}
-        display: {show: false, name: 'Subnets[]'}
+        model: {include: true}
+        display: {show: true, name: 'Subnets[]'}
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-loadbalancer, path: 'Subnets[]', normalize: typed}
       Tags[].Key:
-        model: {include: false}
-        display: {show: false, name: 'Tags[].Key'}
+        model: {include: true}
+        display: {show: true, name: 'Tags[].Key'}
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-loadbalancer, path: 'Tags[].Key', normalize: typed}
       Tags[].Value:
-        model: {include: false}
-        display: {show: false, name: 'Tags[].Value'}
+        model: {include: true}
+        display: {show: true, name: 'Tags[].Value'}
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-loadbalancer, path: 'Tags[].Value', normalize: typed}
       Type:
-        model: {include: false}
-        display: {show: false, name: Type}
+        model: {include: true}
+        display: {show: true, name: Type}
         access: [create-only]
         aws: {getter: provider-elasticloadbalancingv2-loadbalancer, path: Type, normalize: typed}
   ElasticLoadBalancingV2.TargetGroup:
     properties:
       Name:
-        model: {include: false}
-        display: {show: false, name: Name}
+        model: {include: true}
+        display: {show: true, name: Name}
         access: [create-only]
         aws: {getter: provider-elasticloadbalancingv2-targetgroup, path: Name, normalize: typed}
       HealthCheckEnabled:
@@ -346,13 +346,13 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-targetgroup, path: Matcher.HttpCode, normalize: typed}
       Port:
-        model: {include: false}
-        display: {show: false, name: Port}
+        model: {include: true}
+        display: {show: true, name: Port}
         access: [create-only]
         aws: {getter: provider-elasticloadbalancingv2-targetgroup, path: Port, normalize: typed}
       Protocol:
-        model: {include: false}
-        display: {show: false, name: Protocol}
+        model: {include: true}
+        display: {show: true, name: Protocol}
         access: [create-only]
         aws: {getter: provider-elasticloadbalancingv2-targetgroup, path: Protocol, normalize: typed}
       ProtocolVersion:
@@ -361,13 +361,13 @@ resourceTypes:
         access: [create-only]
         aws: {getter: provider-elasticloadbalancingv2-targetgroup, path: ProtocolVersion, normalize: typed}
       Tags[].Key:
-        model: {include: false}
-        display: {show: false, name: 'Tags[].Key'}
+        model: {include: true}
+        display: {show: true, name: 'Tags[].Key'}
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-targetgroup, path: 'Tags[].Key', normalize: typed}
       Tags[].Value:
-        model: {include: false}
-        display: {show: false, name: 'Tags[].Value'}
+        model: {include: true}
+        display: {show: true, name: 'Tags[].Value'}
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-targetgroup, path: 'Tags[].Value', normalize: typed}
       TargetControlPort:
@@ -386,23 +386,23 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-targetgroup, path: 'TargetGroupAttributes[].Value', normalize: typed}
       TargetType:
-        model: {include: false}
-        display: {show: false, name: TargetType}
+        model: {include: true}
+        display: {show: true, name: TargetType}
         access: [create-only]
         aws: {getter: provider-elasticloadbalancingv2-targetgroup, path: TargetType, normalize: typed}
       Targets[].AvailabilityZone:
-        model: {include: false}
-        display: {show: false, name: 'Targets[].AvailabilityZone'}
+        model: {include: true}
+        display: {show: true, name: 'Targets[].AvailabilityZone'}
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-targetgroup, path: 'Targets[].AvailabilityZone', normalize: typed}
       Targets[].Id:
-        model: {include: false}
-        display: {show: false, name: 'Targets[].Id'}
+        model: {include: true}
+        display: {show: true, name: 'Targets[].Id'}
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-targetgroup, path: 'Targets[].Id', normalize: typed}
       Targets[].Port:
-        model: {include: false}
-        display: {show: false, name: 'Targets[].Port'}
+        model: {include: true}
+        display: {show: true, name: 'Targets[].Port'}
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-targetgroup, path: 'Targets[].Port', normalize: typed}
       Targets[].QuicServerId:
@@ -416,7 +416,7 @@ resourceTypes:
         access: [read-write]
         aws: {getter: provider-elasticloadbalancingv2-targetgroup, path: UnhealthyThresholdCount, normalize: typed}
       VpcId:
-        model: {include: false}
-        display: {show: false, name: VpcId}
+        model: {include: true}
+        display: {show: true, name: VpcId}
         access: [create-only]
         aws: {getter: provider-elasticloadbalancingv2-targetgroup, path: VpcId, normalize: typed}

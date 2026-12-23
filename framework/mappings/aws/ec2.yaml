@@ -118,6 +118,20 @@ getters:
     result: ResourceDescription.Properties
     resourceType: EC2.VPNGateway
     identifier: [/properties/VPNGatewayId]
+  provider-ec2-vpcendpointservice:
+    kind: cloudcontrol
+    service: cloudcontrol
+    operation: get_resource
+    result: ResourceDescription.Properties
+    resourceType: EC2.VPCEndpointService
+    identifier: [/properties/ServiceId]
+  provider-ec2-vpcendpointservicepermissions:
+    kind: cloudcontrol
+    service: cloudcontrol
+    operation: get_resource
+    result: ResourceDescription.Properties
+    resourceType: EC2.VPCEndpointServicePermissions
+    identifier: [/properties/ServiceId]
 resourceTypes:
   EC2.EIP:
     properties:
@@ -1419,6 +1433,84 @@ resourceTypes:
         display: {show: false, name: InternetGatewayBlockMode}
         access: [read-write]
         aws: {getter: provider-ec2-vpcblockpublicaccessoptions, path: InternetGatewayBlockMode, normalize: typed}
+  EC2.VPCEndpointService:
+    properties:
+      ServiceId:
+        model: {include: true}
+        display: {show: true, name: 'ServiceId'}
+        access: [read-only]
+        aws: {getter: provider-ec2-vpcendpointservice, path: 'ServiceId', normalize: typed}
+      AcceptanceRequired:
+        model: {include: true}
+        display: {show: true, name: 'AcceptanceRequired'}
+        access: [read-write]
+        aws: {getter: provider-ec2-vpcendpointservice, path: 'AcceptanceRequired', normalize: typed}
+      NetworkLoadBalancerArns:
+        model: {include: true}
+        display: {show: true, name: 'NetworkLoadBalancerArns'}
+        access: [read-write]
+        aws: {getter: provider-ec2-vpcendpointservice, path: 'NetworkLoadBalancerArns', normalize: typed}
+      GatewayLoadBalancerArns:
+        model: {include: true}
+        display: {show: true, name: 'GatewayLoadBalancerArns'}
+        access: [read-write]
+        aws: {getter: provider-ec2-vpcendpointservice, path: 'GatewayLoadBalancerArns', normalize: typed}
+      ContributorInsightsEnabled:
+        model: {include: true}
+        display: {show: true, name: 'ContributorInsightsEnabled'}
+        access: [write-only]
+        source:
+          kind: model
+          location: desired row EC2.VPCEndpointService.ContributorInsightsEnabled
+          constraint: Provider schema declares /properties/ContributorInsightsEnabled write-only. Provider reads cannot confirm this input.
+          classification: local_metadata
+      PayerResponsibility:
+        model: {include: true}
+        display: {show: true, name: 'PayerResponsibility'}
+        access: [read-write]
+        aws: {getter: provider-ec2-vpcendpointservice, path: 'PayerResponsibility', normalize: typed}
+      PrivateDnsName:
+        model: {include: true}
+        display: {show: true, name: 'PrivateDnsName'}
+        access: [read-write]
+        aws: {getter: provider-ec2-vpcendpointservice, path: 'PrivateDnsName', normalize: typed}
+      SupportedIpAddressTypes:
+        model: {include: true}
+        display: {show: true, name: 'SupportedIpAddressTypes'}
+        access: [read-write]
+        aws: {getter: provider-ec2-vpcendpointservice, path: 'SupportedIpAddressTypes', normalize: set}
+      SupportedRegions:
+        model: {include: true}
+        display: {show: true, name: 'SupportedRegions'}
+        access: [read-write]
+        aws: {getter: provider-ec2-vpcendpointservice, path: 'SupportedRegions', normalize: set}
+      Tags[].Key:
+        model: {include: true}
+        display: {show: true, name: 'Tags[].Key'}
+        access: [read-write]
+        aws: {getter: provider-ec2-vpcendpointservice, path: 'Tags[].Key', normalize: typed}
+      Tags[].Value:
+        model: {include: true}
+        display: {show: true, name: 'Tags[].Value'}
+        access: [read-write]
+        aws: {getter: provider-ec2-vpcendpointservice, path: 'Tags[].Value', normalize: typed}
+  EC2.VPCEndpointServicePermissions:
+    properties:
+      ServiceId:
+        model: {include: true}
+        display: {show: true, name: 'ServiceId'}
+        access: [create-only]
+        aws: {getter: provider-ec2-vpcendpointservicepermissions, path: 'ServiceId', normalize: typed}
+      AllowedPrincipals:
+        model: {include: true}
+        display: {show: true, name: 'AllowedPrincipals'}
+        access: [read-write]
+        aws: {getter: provider-ec2-vpcendpointservicepermissions, path: 'AllowedPrincipals', normalize: set}
+      TransitGatewayAttachmentAllowedPrincipals:
+        model: {include: true}
+        display: {show: true, name: 'TransitGatewayAttachmentAllowedPrincipals'}
+        access: [read-write]
+        aws: {getter: provider-ec2-vpcendpointservicepermissions, path: 'TransitGatewayAttachmentAllowedPrincipals', normalize: set}
   EC2.VPNGateway:
     properties:
       VPNGatewayId:

@@ -85,6 +85,8 @@
   "EC2.VPCCidrBlock": "vpc",
   "EC2.VPCEndpoint": "vpc-endpoint",
   "EC2.VPCGatewayAttachment": "ec2",
+  "EC2.VPCEndpointService": "ec2",
+  "EC2.VPCEndpointServicePermissions": "ec2",
   "EC2.VPNGateway": "ec2",
   "ECR.Repository": "ecr",
   "ECS.CapacityProvider": "ecs",

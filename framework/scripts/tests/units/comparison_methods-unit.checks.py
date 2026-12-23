@@ -512,7 +512,7 @@ def test_rulebook_complete_static_coverage():
                 assert rule.whole in {"ORDERED", "UNORDERED", "KEYED"}, (kind, path)
         # Reading the schema here is test-time evidence, never a runtime prerequisite.
         assert catalog.cloudformation_type(kind).startswith("AWS::")
-    assert len(kinds) == 201 and len({k.split(".")[0] for k in kinds}) == 47
+    assert len(kinds) == 203 and len({k.split(".")[0] for k in kinds}) == 47
     assert not set(COMPARISON_RULES) - kinds
     assert REGISTRY.comparison_contract("QuickSight.Group").imported_arn is not None
     assert not (ROOT / "framework/scripts/comparison/services").exists()

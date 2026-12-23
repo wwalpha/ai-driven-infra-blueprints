@@ -2258,5 +2258,53 @@ def test_glue_trigger_provider_comparison(tmp_path, timeout):
     }
 
 
+@pytest.mark.parametrize("permissions", [False, True])
+def test_endpoint_service_provider_comparison(tmp_path, permissions):
+    """Use ServiceId for both provider reads without confusing the resource types."""
+    kind = "EC2.VPCEndpointService" + ("Permissions" if permissions else "")
+    identifier = "vpce-svc-0123456789abcdef0"
+    properties = {"ServiceId": identifier}
+    if permissions:
+        properties["AllowedPrincipals"] = [
+            "arn:aws:iam::123456789012:root",
+            "arn:aws:iam::123456789012:role/reader",
+        ]
+    else:
+        properties["AcceptanceRequired"] = False
+    rows = [
+        (f"{kind}.{key}", "`" + (value if isinstance(value, str) else json.dumps(value)) + "`")
+        for key, value in properties.items()
+    ]
+    if permissions:
+        properties["AllowedPrincipals"].reverse()
+    else:
+        rows.append((kind + ".ContributorInsightsEnabled", "`true`"))
+    path = tmp_path / "model/dev" / ACCOUNT / "ec2.properties"
+    (tmp_path / "project.json").write_text(json.dumps({"targets": [TARGET]}), encoding="utf-8")
+    write_model(path, model_text(kind, rows))
+    ctx = SchemaOffline(tmp_path)
+    ctx.verified = True
+    resource = ctx.model(path).resources[0]
+    with patch.object(
+        ctx,
+        "_call",
+        return_value={"ResourceDescription": {"Properties": json.dumps(properties)}},
+    ) as call:
+        results = {
+            item["propertiesKey"].removeprefix(f"{kind}."): item["status"]
+            for item in m.compare_resource(ctx, resource)
+        }
+        assert resource.identity() == identifier
+    call.assert_called_once_with(
+        "cloudcontrol", "get_resource", TypeName="AWS::" + kind.replace(".", "::"), Identifier=identifier
+    )
+    if not permissions:
+        assert results.pop("ContributorInsightsEnabled") == "local_metadata"
+    expected = dict.fromkeys(properties, "match")
+    if not permissions:
+        expected["ServiceId"] = "identifier"
+    assert results == expected
+
+
 if __name__ == "__main__":
     raise SystemExit(run(__file__))
