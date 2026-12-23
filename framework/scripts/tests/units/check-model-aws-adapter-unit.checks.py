@@ -106,8 +106,19 @@ def check_service_adapters(tmp_path):
                         {"property": kind + ".AwsAccountId", "value": "fixture"},
                     )
                 )
+            if service == "data-firehose":
+                http_ctx = SchemaOffline(root)
+                http_ctx.firehose_http = True
+                http_ctx.verify()
+                http_resource = FakeResource(http_ctx, service, owner)
             for prop, field in relevant.items():
-                value = m.select(ctx.fetch(resource, field.getter), field.path)
+                if service == "data-firehose" and field.path.startswith(
+                    "HttpEndpointDestinationConfiguration"
+                ):
+                    response = http_ctx.fetch(http_resource, field.getter)
+                else:
+                    response = ctx.fetch(resource, field.getter)
+                value = m.select(response, field.path)
                 check(
                     acquired(value), "unreadable mapping " + prop + " -> " + field.path
                 )

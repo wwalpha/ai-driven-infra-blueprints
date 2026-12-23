@@ -33,6 +33,7 @@ from support.model_reference_fixtures import (
 from utils.aws_mappings import mapping_alias
 from utils.cloudformation.inputs import Blocked
 from utils.iac_values import Expression, ResourceReference
+from utils.json_format import AwsDocumentError
 
 if not __debug__:
     raise SystemExit("Focused checks require assertions; run without -O")
@@ -101,20 +102,21 @@ def test_resource_records_provider_schema():
     assert resource_record_errors(catalog, model_selection(), 123) == [
         "[1]: must be string"
     ]
-    assert resource_record_errors(catalog, model_selection(entry=-1)) == [
-        "[0]: must be string"
-    ]
-    assert resource_record_errors(catalog, model_selection(entry=False)) == [
-        "[0]: must be string"
-    ]
+    for entry in (-1, False):
+        with pytest.raises(AwsDocumentError, match="invalid Fn::Select structure"):
+            resource_record_errors(catalog, model_selection(entry=entry))
     wrong_attribute = model_selection()
     wrong_attribute["Fn::Select"][1]["Fn::Split"][1]["Fn::Select"][1] = reference(
         "EC2_VPCEndpoint_001", "NetworkInterfaceIds"
     )
-    assert resource_record_errors(catalog, wrong_attribute) == ["[0]: must be string"]
-    assert catalog.literal_errors(
+    # Unresolved string expressions defer producer checks to document_references.
+    assert not resource_record_errors(catalog, wrong_attribute)
+    assert not catalog.literal_errors(
         "EC2.VPCEndpoint", "SubnetIds", json.dumps([model_selection()])
-    ) == ["[0]: must be string"]
+    )
+    assert resource_record_errors(catalog, {"Fn::Split": [":", "a:b"]}) == [
+        "[0]: must be string"
+    ]
 
 
 @pytest.fixture

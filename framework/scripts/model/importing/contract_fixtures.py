@@ -105,6 +105,12 @@ def set_path(tree, path, value):
 
 
 PATCHES = {
+    ("sagemaker", "describe_space"): {
+        "SpaceSettings.AppType": "JupyterLab",
+        "SpaceSettings.CustomFileSystems": [
+            {"EFSFileSystem": {"FileSystemId": "fs-12345678"}}
+        ],
+    },
     ("quicksight", "describe_group"): {
         "Status": 200,
         "Group.Arn": "arn:aws:quicksight:ap-northeast-1:123456789012:group/default/fixture"
@@ -244,7 +250,7 @@ def operation_model(model, operation):
     return model.operation_model(names[operation])
 
 
-def sdk_response(model, service, operation, egress=False):
+def sdk_response(model, service, operation, egress=False, firehose_http=False):
     response = remove_tokens(
         shape_value(operation_model(model, operation).output_shape)
     )
@@ -260,6 +266,13 @@ def sdk_response(model, service, operation, egress=False):
             primary[key] = destination[key] | {
                 "BucketARN": "arn:aws:s3:::fixture-bucket",
                 "RoleARN": "arn:aws:iam::" + ACCOUNT + ":role/fixture",
+            }
+        if firehose_http:
+            http = destination["HttpEndpointDestinationDescription"]
+            http["EndpointConfiguration"]["Url"] = "https://example.invalid/ingest"
+            primary = {
+                "DestinationId": destination["DestinationId"],
+                "HttpEndpointDestinationDescription": http,
             }
         description["Destinations"] = [primary]
     for path, value in PATCHES.get((service, operation), {}).items():
@@ -318,7 +331,11 @@ class SchemaClient:
             )
         try:
             response = sdk_response(
-                self.model, self.service, operation, self.context.egress
+                self.model,
+                self.service,
+                operation,
+                self.context.egress,
+                self.context.firehose_http,
             )
             validate_parameters(response, model.output_shape)
         except Exception as error:
@@ -331,6 +348,8 @@ class SchemaClient:
 
 class SchemaOffline(m.Context):
     """Real Context/adapter/cache; schema transport without boto3 or credentials."""
+
+    firehose_http = False
 
     def __init__(self, root, fault=None, target=TARGET):
         super().__init__(root, target, session=self)

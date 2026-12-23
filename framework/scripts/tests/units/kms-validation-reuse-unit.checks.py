@@ -127,7 +127,7 @@ def check_service_reuse_and_direct_call_diagnostics(tmp_path, monkeypatch):
         lambda *a, **k: None,
     )
     monkeypatch.setattr(aws_mapping_display, "validate_mappings", lambda *a: None)
-    monkeypatch.setattr(_model_validation_naming, "resource_rows", lambda *a: [])
+    monkeypatch.setattr("model.projection.resource_rows", lambda *a: [])
     monkeypatch.setattr(_model_validation_naming, "naming_errors", lambda *a: [])
     monkeypatch.setattr(
         _model_validation_schema, "catalog_outputs", lambda *a: {"KMS.Key.KeyPolicy"}

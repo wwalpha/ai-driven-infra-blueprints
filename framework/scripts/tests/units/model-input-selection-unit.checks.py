@@ -9,7 +9,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import model.core as _model_validation_core
 import model.validations.full_inputs as _model_validation_full_inputs
-import model.validations.naming as _model_validation_naming
 import model.validations.schema as _model_validation_schema
 import pytest
 from model.core import ReferenceResolutionError, SnapshotValues
@@ -76,7 +75,7 @@ def selection(tmp_path, monkeypatch):
     monkeypatch.setattr(
         _model_validation_full_inputs, "validate_api_constraints", lambda *a, **k: None
     )
-    monkeypatch.setattr(_model_validation_naming, "resource_rows", lambda *a: [])
+    monkeypatch.setattr("model.projection.resource_rows", lambda *a: [])
     monkeypatch.setattr(
         _model_validation_full_inputs,
         "validate_resource_identities",

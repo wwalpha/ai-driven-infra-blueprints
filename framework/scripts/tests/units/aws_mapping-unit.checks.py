@@ -189,7 +189,7 @@ def check_v3_registry():
         getters,
         len(apis),
         len(set(apis)),
-    ) == (204, 53, 51, 66, 88, 87)
+    ) == (204, 53, 51, 66, 89, 88)
     stack = m.service_module("cloudformation-stacks")
     assert stack.STACK_TYPE == "CloudFormation.Stack"
     assert all(
@@ -385,6 +385,12 @@ def check_v3_registry():
     )
     del baseline_properties["lake-formation"]["LakeFormation.Resource"]
     del definitions["lake-formation"]["sdk-lakeformation-resource"]
+    assert metadata.pop("sagemaker") == {
+        "RESOURCE_TYPES": [],
+        "IDENTITIES": {},
+        "GETTERS": {},
+        "APIS": [("sagemaker", "describe_space")],
+    }
     assert metadata["lake-formation"]["APIS"] == [
         ("lakeformation", "describe_resource"),
         ("lakeformation", "get_data_lake_settings"),

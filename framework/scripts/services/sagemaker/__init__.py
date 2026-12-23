@@ -11,4 +11,5 @@ DECLARATION = ServiceDeclaration(
         "SageMaker.UserProfile",
     ),
     REFERENCES,
+    aws_adapters={"sagemaker": "aws"},
 )

@@ -227,6 +227,7 @@ REPRESENTATIVES = {
     "iam": ("IAM.Role", "RoleName", "fixture"),
     "kms": ("KMS.Key", "Description", "fixture"),
     "lake-formation": ("LakeFormation.Resource", "HybridAccessEnabled", True),
+    "sagemaker": ("SageMaker.Space", "SpaceSettings.AppType", "JupyterLab"),
     "lambda": ("Lambda.Function", "FunctionName", "fixture"),
     "macie": ("Macie.ClassificationJob", "name", "fixture"),
     "mwaa": ("MWAA.Environment", "Name", "fixture"),

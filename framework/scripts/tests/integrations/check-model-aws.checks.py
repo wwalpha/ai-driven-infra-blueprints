@@ -701,8 +701,13 @@ def fixture_coverage(root):
             for service, types in report["comparisonResourceTypes"].items()
             if service != "cloudformation-stacks"
         )
-        == 99,
-        "99 mapped comparison types, independent of include",
+        == 102,
+        "102 mapped comparison types, independent of include",
+    )
+    check(
+        report["comparisonResourceTypes"]["sagemaker"]
+        == ["SageMaker.Domain", "SageMaker.Space", "SageMaker.UserProfile"],
+        "SageMaker SDK registration retains all three mapped resource types",
     )
     check(
         {"EC2.VPCEndpointService", "EC2.VPCEndpointServicePermissions"}
