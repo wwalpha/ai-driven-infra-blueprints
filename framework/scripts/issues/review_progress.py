@@ -150,9 +150,7 @@ class ReviewController:
             "diagnostics": diagnostic_index(ordinary, self._artifact["services"]),
         }
 
-    def _next_section(self, state: Json, sections=None) -> str | None:
-        if sections is None:
-            sections = self._sections(state)
+    def _next_section(self, state: Json, sections) -> str | None:
         return next(
             (
                 s
@@ -161,6 +159,11 @@ class ReviewController:
             ),
             None,
         )
+
+    def _issues(self, results):
+        return [
+            item for s in SECTIONS for r in results[s].values() for item in r["issues"]
+        ]
 
     def _review(self, state: Json) -> Json:
         results = state["results"]
@@ -178,12 +181,7 @@ class ReviewController:
             diagnostic_decisions=[
                 r["decision"] for r in results["diagnostics"].values()
             ],
-            issues=[
-                item
-                for s in SECTIONS
-                for r in results[s].values()
-                for item in r["issues"]
-            ],
+            issues=self._issues(results),
             unverified=[
                 item
                 for s in SECTIONS
@@ -219,14 +217,22 @@ class ReviewController:
     def _batch_id(self, section: str, ids: list[str]) -> str:
         return fingerprint([self._identity, section, sorted(ids)])
 
-    def _load(self) -> Json:
+    def _check_artifact(self) -> None:
         if (
             hashlib.sha256(self.artifact_path.read_bytes()).hexdigest()
             != self._identity["artifact_digest"]
         ):
             raise ValueError("Scan artifact changed during Review")
+
+    def _load(self) -> tuple[Json, Json, list[Json] | None]:
+        """Return state, section indexes and any pages rebuilt during verification."""
+        self._check_artifact()
         raw = self.path.read_bytes()
         envelope = strict_json(raw)
+        # Only byte-identical output of this controller's successful atomic write.
+        if raw == self._verified_bytes:
+            state = envelope["state"]
+            return state, self._sections(state), None
         exact(envelope, {"schema", "state", "digest"}, "Review checkpoint")
         state = envelope["state"]
         if (
@@ -241,9 +247,11 @@ class ReviewController:
         exact(state["results"], SECTIONS, "Review result sections")
         if any(not isinstance(r, dict) for r in state["results"].values()):
             raise ValueError("corrupt Review result index")
-        if raw == self._verified_bytes:
-            return state
         sections = self._sections(state)
+        material = self._validate_checkpoint(state, sections)
+        return state, sections, material
+
+    def _validate_checkpoint(self, state, sections):
         incomplete = False
         for section in SECTIONS:
             results = state["results"][section]
@@ -300,21 +308,19 @@ class ReviewController:
             ):
                 raise ValueError("corrupt pending Review batch IDs")
             if "paging" in pending:
-                self._paging_pages(state, sections)
-        return state
+                return self._paging_pages(state, sections)
+        return None
 
-    def _write(self, state: Json, sections=None) -> None:
-        state["complete"] = self._next_section(state, sections) is None
+    def _write(self, state: Json) -> None:
         content = encoded(dict(schema=1, state=state, digest=fingerprint(state)))
         atomic_replace_file(self.path, content, fsync=True)
         self._verified_bytes = content.encode("utf-8")
 
-    def _status(self, state: Json, sections=None) -> Json:
-        if sections is None:
-            sections = self._sections(state)
-        next_section = self._next_section(state, sections)
+    def _status(self, state: Json, sections, *, validated=False) -> Json:
+        counts = {s: len(accepted_results(state, s)) for s in SECTIONS}
+        next_section = next((s for s in SECTIONS if counts[s] < len(sections[s])), None)
         error = None
-        if next_section is None:
+        if next_section is None and not validated:
             try:
                 validate_review(
                     self._artifact,
@@ -332,8 +338,8 @@ class ReviewController:
             sections={
                 s: dict(
                     total=len(sections[s]),
-                    reviewed=len(accepted_results(state, s)),
-                    remaining=len(sections[s]) - len(accepted_results(state, s)),
+                    reviewed=counts[s],
+                    remaining=len(sections[s]) - counts[s],
                     pending_dependency=s == "diagnostics"
                     and set(self._base["judgments"])
                     != state["results"]["judgments"].keys(),
@@ -355,25 +361,23 @@ class ReviewController:
         # Use the existing OS/process + thread mutex with a per-checkpoint namespace.
         with publication_lock(self.path, read_only=True):
             if self.path.exists():
-                state = self._load()
+                state, sections, _ = self._load()
             else:
-                if (
-                    hashlib.sha256(self.artifact_path.read_bytes()).hexdigest()
-                    != self._identity["artifact_digest"]
-                ):
-                    raise ValueError("Scan artifact changed during Review")
+                self._check_artifact()
                 state = dict(
                     identity=self._identity,
                     results={s: {} for s in SECTIONS},
                     pending=None,
                     complete=False,
                 )
+                sections = self._sections(state)
                 self._write(state)
-            return self._status(state)
+            return self._status(state, sections)
 
     def status(self) -> Json:
         with publication_lock(self.path, read_only=True):
-            return self._status(self._load())
+            state, sections, _ = self._load()
+            return self._status(state, sections)
 
     def _material(self, section: str, item: Json) -> Json:
         a = self._artifact
@@ -523,7 +527,7 @@ class ReviewController:
         page_digest=None,
     ):
         with publication_lock(self.path, read_only=True):
-            state = self._load()
+            state, sections, material = self._load()
             pending = state["pending"]
             if (
                 not pending
@@ -533,7 +537,11 @@ class ReviewController:
                 or pending["ids"] != [key]
             ):
                 raise ValueError("Review page batch/section/ID mismatch")
-            result = self._paging_pages(state, self._sections(state))
+            result = (
+                material
+                if material is not None
+                else self._paging_pages(state, sections)
+            )
             if type(page_index) is not int or not 0 <= page_index < len(result):
                 raise ValueError("unknown Review page")
             page = result[page_index]
@@ -553,11 +561,10 @@ class ReviewController:
             raise ValueError("Review limit must be positive and max_bytes at least 256")
         effective_max_bytes = min(max_bytes, DEFAULT_MAX_BYTES)
         with publication_lock(self.path, read_only=True):
-            state = self._load()
-            sections = self._sections(state)
+            state, sections, _ = self._load()
             section = self._next_section(state, sections)
             if section is None:
-                return self._status(state)
+                return self._status(state, sections)
             if state["pending"] and "paging" in state["pending"]:
                 return self._paging_next(state["pending"], max_bytes)
             accepted = accepted_results(state, section)
@@ -589,14 +596,14 @@ class ReviewController:
                         )
                         output = self._paging_next(pending, max_bytes)
                         state["pending"] = pending
-                        self._write(state, sections)
+                        self._write(state)
                         return output
                     break
                 ids, items, output = candidate_ids, candidate["items"], candidate
             state["pending"] = dict(
                 batch_id=output["batch_id"], section=section, ids=ids
             )
-            self._write(state, sections)
+            self._write(state)
             return deepcopy(output)
 
     def submit(self, submission: Json, *, validate_only: bool = False) -> Json:
@@ -609,7 +616,7 @@ class ReviewController:
         if not ids or submission["batch_id"] != self._batch_id(section, ids):
             raise ValueError("Review Batch ID/target IDs mismatch")
         with publication_lock(self.path, read_only=True):
-            state = self._load()
+            state, sections, _ = self._load()
             accepted = accepted_results(state, section)
             if any(key in accepted for key in ids):
                 if all(
@@ -622,7 +629,7 @@ class ReviewController:
                             "batch_id": submission["batch_id"],
                             "section": section,
                         }
-                    return self._status(state)
+                    return self._status(state, sections)
                 raise ValueError("Review conflict: implicit overwrite prohibited")
             pending = state["pending"]
             if (
@@ -632,12 +639,9 @@ class ReviewController:
                 or set(pending["ids"]) != set(ids)
             ):
                 raise ValueError("Review Batch not issued or incomplete/stale IDs")
-            if "paging" in pending:
-                self._paging_pages(state, self._sections(state))
-                if not self._paging_status(pending)["submittable"]:
-                    raise ValueError("Review pages remain unconfirmed")
+            if "paging" in pending and not self._paging_status(pending)["submittable"]:
+                raise ValueError("Review pages remain unconfirmed")
             results = {key: results[key] for key in pending["ids"]}
-            sections = self._sections(state)
             for key, result in results.items():
                 try:
                     self._validate_result(section, sections[section][key], result)
@@ -660,27 +664,30 @@ class ReviewController:
                     "batch_id": submission["batch_id"],
                     "section": section,
                 }
-            self._write(candidate, candidate_sections)
-            return self._status(candidate, candidate_sections)
+            self._write(candidate)
+            return self._status(candidate, candidate_sections, validated=True)
 
-    def _validate_candidate(self, state: Json, sections=None) -> None:
-        if sections is None:
-            sections = self._sections(state)
-        review = self._review(state)
-        additions = review_additions(self._artifact, review["issues"], self._rule_index)
-        ordinary = list(sections["diagnostics"].values())
-        diagnostic_index([*ordinary, *additions], self._artifact["services"])
-        if self._next_section(state, sections) is None:
+    def _validate_candidate(self, state: Json, sections) -> None:
+        state["complete"] = self._next_section(state, sections) is None
+        if state["complete"]:
+            # Full validation already checks additions against assigned diagnostics.
             validate_review(
                 self._artifact,
-                review,
+                self._review(state),
                 naming_ids=self._base["naming"],
                 rule_index=self._rule_index,
             )
+        else:
+            issues = self._issues(state["results"])
+            if not issues:
+                return
+            additions = review_additions(self._artifact, issues, self._rule_index)
+            ordinary = sections["diagnostics"].values()
+            diagnostic_index([*ordinary, *additions], self._artifact["services"])
 
     def inspect(self, section: str, key: str) -> Json:
         with publication_lock(self.path, read_only=True):
-            state = self._load()
+            state, _, _ = self._load()
             if section not in SECTIONS or key not in state["results"][section]:
                 raise ValueError("unknown recorded Review section/ID")
             result = state["results"][section][key]
@@ -704,34 +711,35 @@ class ReviewController:
             raise ValueError("invalid expected Review result digest")
         section, key = required_text(revision, "section"), required_text(revision, "id")
         with publication_lock(self.path, read_only=True):
-            state = self._load()
+            state, sections, _ = self._load()
             if revision["scan_id"] != self._identity["scan_id"]:
                 raise ValueError("Review revision Scan mismatch")
             if section not in SECTIONS or key not in accepted_results(state, section):
                 raise ValueError("revision requires an accepted section/ID")
             current, result = state["results"][section][key], revision["result"]
-            self._validate_result(section, self._sections(state)[section][key], result)
+            self._validate_result(section, sections[section][key], result)
             if current == result:
-                return self._status(state)
+                return self._status(state, sections)
             if fingerprint(current) != digest:
                 raise ValueError(
                     "Review revision conflict: expected result digest differs"
                 )
             candidate = deepcopy(state)
             candidate["results"][section][key] = deepcopy(result)
-            before = self._sections(state)["diagnostics"]
-            after = self._sections(candidate)["diagnostics"]
-            for diagnostic_id in list(candidate["results"]["diagnostics"]):
-                old, new = before[diagnostic_id], after.get(diagnostic_id)
-                if new is None or dict(old, assignment=None) != dict(
-                    new, assignment=None
-                ):
-                    del candidate["results"]["diagnostics"][diagnostic_id]
+            if section == "judgments":
+                before = sections["diagnostics"]
+                sections = self._sections(candidate)
+                after = sections["diagnostics"]
+                for diagnostic_id in list(candidate["results"]["diagnostics"]):
+                    old, new = before[diagnostic_id], after.get(diagnostic_id)
+                    if new is None or dict(old, assignment=None) != dict(
+                        new, assignment=None
+                    ):
+                        del candidate["results"]["diagnostics"][diagnostic_id]
             if section != "additions" and candidate["results"]["additions"]:
                 candidate["results"]["additions"]["final"]["reviewed"] = False
             pending = candidate["pending"]
             candidate["pending"] = None
-            sections = self._sections(candidate)
             if (
                 pending
                 and "paging" in pending
@@ -753,19 +761,19 @@ class ReviewController:
                         else retained,
                     )
             self._validate_candidate(candidate, sections)
-            self._write(candidate, sections)
-            return self._status(candidate, sections)
+            self._write(candidate)
+            return self._status(candidate, sections, validated=True)
 
     def export(self, path: Path) -> Json:
         path = external_path(self.root, path)
         if path in {self.path, self.artifact_path}:
             raise ValueError("Review export must differ from checkpoint/Scan")
         with publication_lock(self.path, read_only=True):
-            state = self._load()
-            if self._next_section(state) is not None:
+            state, sections, _ = self._load()
+            if not state["complete"]:
                 raise ValueError(
                     "incomplete Review; remaining IDs: "
-                    + encoded(self._status(state)).strip()
+                    + encoded(self._status(state, sections)).strip()
                 )
             review = self._review(state)
             validate_artifact(self._artifact)

@@ -337,7 +337,8 @@ def check_real_naming_rules_shared_with_complete_twenty_item_batch(
         for items in shared["rules"].values():
             for rule in items:
                 assert (
-                    encoded(batch).count(json.dumps(rule["text"], ensure_ascii=False)) == 1
+                    encoded(batch).count(json.dumps(rule["text"], ensure_ascii=False))
+                    == 1
                 )
         reviewed += len(batch["items"])
         review.submit(submission(batch))
@@ -676,7 +677,13 @@ def check_large_pages_resume_confirmation_and_complete(tmp_path):
     with pytest.raises(ValueError, match="incomplete Review"):
         review.export(tmp_path / "incomplete.json")
     base = dict(section=batch["section"], key=batch["id"], batch_id=batch["batch_id"])
-    fragments = [review.page(**base, page_index=i) for i in range(batch["page_count"])]
+    resumed = ReviewController(review.root, review.artifact_path, review.path)
+    with patch.object(review_progress, "pages", wraps=review_progress.pages) as render:
+        first_page = resumed.page(**base, page_index=0)
+        assert render.call_count == 1
+    fragments = [first_page] + [
+        review.page(**base, page_index=i) for i in range(1, batch["page_count"])
+    ]
     assert all(len(encoded(page).encode("utf-8")) <= 32768 for page in fragments)
     assert all(
         fragments[i]["position"]["end"] == fragments[i + 1]["position"]["start"]
@@ -1124,6 +1131,17 @@ def check_unresolved_owner_creates_no_decision(tmp_path):
     review.submit(result)
     assert review.next_batch()["section"] == "additions"
     finish(review)
+
+
+def check_completion_validates_once_and_status_rechecks(tmp_path):
+    review = naming_controller(tmp_path, 1)
+    with patch.object(
+        review_progress, "validate_review", wraps=review_progress.validate_review
+    ) as validate:
+        assert finish(review)["complete"]
+        assert validate.call_count == 1
+        assert review.status()["exportable"]
+        assert validate.call_count == 2
 
 
 def check_incomplete_export_rejected_and_final_validation_used(tmp_path):
