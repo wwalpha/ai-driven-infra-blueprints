@@ -15,7 +15,7 @@ from model.core import properties
 from model.files import read_model
 from model.sources import model_exists
 from utils.cloudformation.format import valid_stack_output_keys
-from utils.input_cache import input_is_file, input_select, input_text
+from utils.input_cache import input_is_file, input_select, input_text, scan_cache
 from utils.project_targets import effective_environment
 
 from .design import JAPANESE_TEXT_PATTERN, stack_design_files
@@ -548,13 +548,18 @@ def check_stack_designs(
                     mapping_values = properties(read_model(source))
                 stack_model = _imports_model_core.stack_model
                 stack_model(mapping_values)
-                validate_mapping_targets(
-                    root,
-                    target[0],
-                    target[1],
-                    mapping_values,
-                    definitions_root=definitions_root,
-                )
+                cache = scan_cache() if not design_sources else None
+                key = validate_mapping_targets, source, definitions_root
+                if cache is None or key not in cache:
+                    validate_mapping_targets(
+                        root,
+                        target[0],
+                        target[1],
+                        mapping_values,
+                        definitions_root=definitions_root,
+                    )
+                    if cache is not None:
+                        cache[key] = True
             values = stack_delivery(path) | {
                 f"desired.stack.{number:03d}.name": stack["name"]
                 for number, stack in enumerate(stacks, 1)

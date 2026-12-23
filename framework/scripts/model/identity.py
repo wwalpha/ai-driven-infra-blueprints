@@ -9,6 +9,7 @@ import utils.aws_catalogs as _imports_utils_aws_catalogs
 from contracts.model import RESOURCE_LOGICAL_ID_KEY, RESOURCE_TYPE_KEY
 from services.reference_engine import REFERENCES
 from services.registry import REGISTRY
+from utils.input_cache import scan_cache
 
 import model.change_scope as change_plan
 import model.dependency_index as dependency_index
@@ -171,7 +172,9 @@ class Resolver:
         )
         self.overrides = dict(change_plan.candidate_snapshots(root, self.reads))
         _, selected_reads, models = change_plan.inputs_for(root)
-        if change_plan.read_identity(selected_reads) is change_plan.read_identity(self.reads):
+        if change_plan.read_identity(selected_reads) is change_plan.read_identity(
+            self.reads
+        ):
             self.overrides.update(models)
         self.models.update(self.overrides)
         self.reference_revision = getattr(self.reads, "reference_revision", None)
@@ -202,6 +205,40 @@ class Resolver:
         self.validate_attribute(resource[RESOURCE_TYPE_KEY], node.attribute)
         return snapshot, number, resource
 
+    def _scan_producers(self, scope, logical_id):
+        sources = _imports_model_sources
+        cache = scan_cache()
+        if cache is None or not isinstance(self.reads, sources.FileReads):
+            return sources.list_models(scope, self.reads)
+        key = (
+            Resolver,
+            self.reads,
+            scope.environment,
+            scope.target,
+            _imports_model_importing_scope.read_context(scope.root),
+        )
+        if key not in cache:
+            # Never discard duplicates or preloaded overrides. If an entrance
+            # fails, let the ordered resolver attribute the original failure.
+            producers = sources.list_models(scope, self.reads)
+            index = {}
+            try:
+                for producer in producers:
+                    if producer.service == "cloudformation-stacks":
+                        continue
+                    with _imports_model_importing_scope.reference_reader(producer.path):
+                        raw = sources.raw_model(producer, self.reads)
+                    for name in resource_groups(raw.authoritative):
+                        index.setdefault(name, []).append(producer)
+            except (OSError, ValueError, KeyError, TypeError):
+                cache[key] = None
+            else:
+                cache[key] = index
+        index = cache[key]
+        if index is None:
+            return sources.list_models(scope, self.reads)
+        return index.get(logical_id, ())
+
     def resolve_logical(self, logical_id, scope):
         """Index exactly one environment/target snapshot once, retaining ambiguity."""
         sources = _imports_model_sources
@@ -223,7 +260,7 @@ class Resolver:
                         self.reads,
                     )
                     if changing
-                    else sources.list_models(scope, self.reads)
+                    else self._scan_producers(scope, logical_id)
                 )
             }
             scopes.update(

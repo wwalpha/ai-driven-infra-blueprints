@@ -42,8 +42,10 @@ from issues.inputs import view_text
 from issues.progress import Progress
 from issues.records import brief, iac_key
 from issues.reports import notice_content, ordinary_report
-from model.core import ReferenceResolutionError, resource_row_index
+from issues.review_cli import parser
+from model.core import ModelNeedsFixError, ReferenceResolutionError, resource_row_index
 from model.format import split
+from model.identity import Resolver
 from model.sources import load_model as real_load
 from support.fixture_cases import load_case
 from support.issues_scan_fixtures import (
@@ -78,7 +80,7 @@ from support.regression_cases import case_ids
 from task_contract_core import contract_snapshot, task_reads, task_snapshot
 from utils.function_wrapper import BoundCallback as _bind_framework_callback
 from utils.iac_values import ResourceReference, safe_value
-from utils.input_cache import input_context
+from utils.input_cache import input_context, scan_inputs
 from validation.findings import Findings
 from validation.runner import Validator
 
@@ -3193,6 +3195,81 @@ def check_saved_policy_json_in_issues(
             f"docs/designs/dev/123456789012/{service}.md:" in diagnostics[0]["message"]
         )
         assert diagnostics[0]["location"].startswith("#")
+
+
+def test_scan_worker_default_and_override():
+    args = [
+        "scan",
+        "--environment",
+        "dev",
+        "--target-directory",
+        "cde",
+        "--service",
+        "s3",
+        "--artifact",
+        "out.json",
+    ]
+    assert parser().parse_args(args).jobs == 1
+    for jobs in (2, 4):
+        assert parser().parse_args([*args, "--jobs", str(jobs)]).jobs == jobs
+
+
+def test_scan_read_lifetime(tmp_path, reference_design):
+    """Reuse diagnosed snapshots only until the mechanical scan exits."""
+    model, _, values, key = reference_design
+    with scan_inputs():
+        first = real_load(model)
+        assert real_load(model) is first
+    values[key] = "updated"
+    _exports_support_issues_scan_fixtures.write_model(model, values)
+    with scan_inputs():
+        assert real_load(model).authoritative[key] == "updated"
+
+
+def test_scan_logical_index(tmp_path, reference_design):
+    """Reuse one inventory across IDs while retaining missing and ambiguous targets."""
+    model, _, values, _ = reference_design
+    scope = sources.scope_for(model)
+    with (
+        scan_inputs(),
+        patch.object(sources, "list_models", wraps=sources.list_models) as listing,
+    ):
+        resolver = Resolver(tmp_path)
+        assert resolver.resolve_logical("S3_Bucket_001", scope)[1] == "001"
+        assert resolver.resolve_logical("S3_Bucket_002", scope)[1] == "002"
+        with pytest.raises(ModelNeedsFixError) as missing:
+            resolver.resolve_logical("S3_Bucket_003", scope)
+        assert missing.value.diagnostic["code"] == "MODEL_REF_TARGET_MISSING"
+        assert listing.call_count == 1
+    duplicate = {
+        k.replace("desired.service.s3.", "desired.service.other."): (
+            "other" if k.endswith(".serviceId") else v
+        )
+        for k, v in values.items()
+    }
+    _exports_support_issues_scan_fixtures.write_model(
+        model.with_name("other.properties"), duplicate
+    )
+    with scan_inputs(), pytest.raises(ModelNeedsFixError) as ambiguous:
+        Resolver(tmp_path).resolve_logical("S3_Bucket_001", scope)
+    assert ambiguous.value.diagnostic["code"] == "MODEL_REF_TARGET_AMBIGUOUS"
+
+
+def test_scan_worker_parity(tmp_path, reference_design):
+    """An invalid saved anchor must survive both serial and parallel checks."""
+    _, view, _, _ = reference_design
+    view.write_text(
+        view.read_text(encoding="utf-8") + "\n[参照先](#absent)\n", encoding="utf-8"
+    )
+    scope = {("dev", "123456789012", name) for name in ("s3", "cloudformation-stacks")}
+    serial_warnings, parallel_warnings = [], []
+    serial = scan_runner.mechanical(tmp_path, scope, warnings=serial_warnings)
+    parallel = scan_runner.mechanical(
+        tmp_path, scope, jobs=4, warnings=parallel_warnings
+    )
+    assert "missing design anchor" in str([*serial[0], *serial_warnings])
+    assert serial == parallel
+    assert serial_warnings == parallel_warnings
 
 
 def check_model_indexed_property_mechanical(tmp_path):

@@ -9,7 +9,7 @@ import task_contract_core as _imports_validation_scope
 from contracts.repository import DESIGNS_DIRECTORY
 from task_contract_core import _selected_contract, task_read_scope, task_snapshot
 from utils.function_wrapper import FunctionWrapper
-from utils.input_cache import memoized
+from utils.input_cache import memoized, scan_cache
 
 import model.core as _imports_model_core
 import model.importing.repository as _imports_model_importing_repository
@@ -44,6 +44,17 @@ def selected(root, *, contract_file=None):
     root = _imports_model_sources.project_root(root)
     if _scope.get() is not None:
         return _scope.get()
+    cache = scan_cache()
+    if cache is None or contract_file is not None:
+        return _contract_identity(root, contract_file)
+    # A mechanical worker reads one fixed Task catalog, including no selection.
+    key = selected, root, _imports_task_contract._selector(root)
+    if key not in cache:
+        cache[key] = _contract_identity(root, None)
+    return cache[key]
+
+
+def _contract_identity(root, contract_file):
     # Reading scope grants no execution/write rights; those boundaries check paths/status.
     path, text = _selected_contract(root, selected=contract_file, allow_empty=True)
     if path is None:

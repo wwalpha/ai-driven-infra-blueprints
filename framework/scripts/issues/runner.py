@@ -17,7 +17,7 @@ from model.validations.naming import NamingRuleIndex
 from services.reference_engine import REFERENCES
 from task_contract_core import task_read_scope
 from utils.cloudformation.format import decode_file
-from utils.input_cache import input_scope, input_text
+from utils.input_cache import input_scope, input_text, scan_inputs
 from validation import runner as validator_module
 from validation.cloudformation import (
     check_environment_template,
@@ -47,7 +47,7 @@ def mechanical(
     scope,
     *,
     fresh=False,
-    jobs=4,
+    jobs=1,
     catalog=None,
     warnings=None,
     validator_out=None,
@@ -69,7 +69,7 @@ def mechanical(
     if validator_out is not None:
         validator_out.append(validator)
     output = io.StringIO()
-    with redirect_stdout(output):
+    with scan_inputs(), redirect_stdout(output):
         for check_id, handler in (
             ("mechanical.topology", validator.check_project_topology),
             ("mechanical.scope", validator.check_validation_scope),
@@ -449,7 +449,7 @@ def reference_issues(findings, comparison, services, *, scope=None, judgments=No
 
 @task_read_scope
 @input_scope
-def scan(root, environment, directory, services, *, fresh=False, jobs=4, progress=None):
+def scan(root, environment, directory, services, *, fresh=False, jobs=1, progress=None):
     started = time.perf_counter()
     scope = selected_scope(environment, directory, services)
     scan_id = uuid.uuid4().hex

@@ -51,7 +51,7 @@ from services.codebuild.display import PlaintextReferenceError
 from services.ec2.design import SECURITY_GROUP_TYPES
 from services.registry import REGISTRY
 from utils.cloudformation.schema import material_files, snapshot_errors
-from utils.input_cache import input_scope, input_text, memoized
+from utils.input_cache import input_scope, input_text, memoized, scan_cache
 from utils.project_targets import LOWER_KEBAB_PATTERN
 
 import model as _model_api
@@ -242,15 +242,29 @@ def markdown_service_metadata(
     return service_id, owned_types
 
 
+def _ownership_lines(path):
+    cache = scan_cache()
+    if cache is None:
+        return read_model(path).splitlines()
+    key = _ownership_lines, path
+    if key not in cache:
+        cache[key] = tuple(
+            line
+            for line in read_model(path).splitlines()
+            if line.startswith("desired.service.")
+        )
+    return cache[key]
+
+
 def model_service_metadata(
     path: Path, catalog_types: set[str], *, findings, values=None
 ) -> tuple[str, tuple[str, ...]] | None:
     try:
         lines = (
-            read_model(path)
+            _ownership_lines(path)
             if values is None
-            else "".join(f"{k}={v}\n" for k, v in values.items())
-        ).splitlines()
+            else "".join(f"{k}={v}\n" for k, v in values.items()).splitlines()
+        )
     except ReferenceResolutionError as error:
         findings.warn(error)
         return None

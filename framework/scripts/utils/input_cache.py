@@ -124,6 +124,19 @@ def input_context(*, fresh=False, inputs=None, read_only=False):
         _inputs.reset(token)
 
 
+@contextmanager
+def scan_inputs():
+    """Isolate a single mechanical scan from caller caches and later scans."""
+    with input_context(fresh=True, read_only=True):
+        memo_table()[scan_inputs] = {}
+        yield
+
+
+def scan_cache():
+    memo = memo_table()
+    return None if memo is None else memo.get(scan_inputs)
+
+
 def _invoke_input_scope(function, /, *args, **kwargs):
     with input_context():
         return function(*args, **kwargs)

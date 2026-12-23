@@ -41,7 +41,7 @@ def parser():
     scanparser.add_argument("--artifact", type=Path, required=True)
     scanparser.add_argument("--progress", type=Path)
     scanparser.add_argument("--fresh", action="store_true")
-    scanparser.add_argument("--jobs", type=int, choices=(1, 2, 4), default=4)
+    scanparser.add_argument("--jobs", type=int, choices=(1, 2, 4), default=1)
     detail = commands.add_parser("detail")
     detail.add_argument("--artifact", type=Path, required=True)
     detail.add_argument(
