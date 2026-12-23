@@ -1,6 +1,6 @@
 # Import selection and candidate preparation
 
-Follow the prerequisites and return to [phase order](08_import.md#phase-order) after this step.
+Follow the prerequisites and return to [phase order](../08_import.md#phase-order) after this step.
 
 ## Continuous chat selection (LLM-owned)
 

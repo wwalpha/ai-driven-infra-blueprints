@@ -1,6 +1,6 @@
 # Import review and consent
 
-Follow the prerequisites and return to [phase order](08_import.md#phase-order) after this step.
+Follow the prerequisites and return to [phase order](../08_import.md#phase-order) after this step.
 
 ## Full review and Human approval boundary
 

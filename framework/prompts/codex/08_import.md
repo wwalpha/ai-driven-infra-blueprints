@@ -31,9 +31,9 @@ Read this entry once. Read the linked phase documents at the indicated step, inc
 For dry runs read [Dry-run and result](#dry-run-and-result) before acquisition. For interrupted transactions use its recovery procedure before proceeding.
 
 1. Complete [Read first](#read-first) and [Task and acquisition](#task-and-acquisition) below. Stop on incomplete acquisition.
-2. Before asking selection questions or editing a candidate, follow [selection and references](08_import_selection.md).
-3. Before presenting the candidate, follow [full Review and consent](08_import_review.md). Rebuild Review after changes. Pending or cancelled consent never authorizes publication.
-4. For an approved normal save only, follow [publication and display](08_import_publication.md). For display recovery use the same document without repeating the source save.
+2. Before asking selection questions or editing a candidate, follow [selection and references](import/selection.md).
+3. Before presenting the candidate, follow [full Review and consent](import/review.md). Rebuild Review after changes. Pending or cancelled consent never authorizes publication.
+4. For an approved normal save only, follow [publication and display](import/publication.md). For display recovery use the same document without repeating the source save.
 5. Report the [result](#dry-run-and-result) before moving to another requested service.
 
 ## Read first
@@ -93,27 +93,27 @@ responses, credentials, secrets or acquisition snapshots in the repository.
 
 ## Continuous chat selection (LLM-owned)
 
-Read [Continuous chat selection (LLM-owned)](08_import_selection.md#continuous-chat-selection-llm-owned).
+Read [Continuous chat selection (LLM-owned)](import/selection.md#continuous-chat-selection-llm-owned).
 
 ## Agent selection and source edits
 
-Read [Agent selection and source edits](08_import_selection.md#agent-selection-and-source-edits).
+Read [Agent selection and source edits](import/selection.md#agent-selection-and-source-edits).
 
 ## Selected-resource references
 
-Read [Selected-resource references](08_import_selection.md#selected-resource-references).
+Read [Selected-resource references](import/selection.md#selected-resource-references).
 
 ## Full review and Human approval boundary
 
-Read [Full review and Human approval boundary](08_import_review.md#full-review-and-human-approval-boundary).
+Read [Full review and Human approval boundary](import/review.md#full-review-and-human-approval-boundary).
 
 ### Conversational consent and Review integrity
 
-Read [Conversational consent and Review integrity](08_import_review.md#conversational-consent-and-review-integrity).
+Read [Conversational consent and Review integrity](import/review.md#conversational-consent-and-review-integrity).
 
 ## Publication and display
 
-Read [Publication and display](08_import_publication.md#publication-and-display).
+Read [Publication and display](import/publication.md#publication-and-display).
 
 ## Dry-run and result
 

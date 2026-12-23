@@ -1,6 +1,6 @@
 # Import publication and display
 
-Follow the prerequisites and return to [phase order](08_import.md#phase-order) after this step.
+Follow the prerequisites and return to [phase order](../08_import.md#phase-order) after this step.
 
 ## Publication and display
 
@@ -34,4 +34,4 @@ Recovery requires the Task-start Git baseline to match the acquisition source ha
 Retain acquisition/Review/checkpoint on pending, dry-run, failure, cancellation or incomplete
 display. Remove external sessions only after complete success or explicit termination.
 Do not delete journals or fabricate completion receipts. For a successful managed Task,
-follow [Complete and integrate](../../../.agents/skills/worktree/SKILL.md#complete-and-integrate).
+follow [Complete and integrate](../../../../.agents/skills/worktree/SKILL.md#complete-and-integrate).
