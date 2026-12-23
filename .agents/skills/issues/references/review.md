@@ -16,15 +16,12 @@ Use `issues_scan.py review init|next|page|confirm-page|validate|submit|status|in
   or processing ERROR/exit 2. Distinguish the command exit code from artifact creation
   failure; check the artifact through `review init`. Retain failed/unexecuted scope.
 - `next` selects at most 20 pending IDs by default, in dependency order: Naming
-  Context (target/policy plus every rule material), Human Confirmations, Naming,
+  Context (target/policy plus every rule material), Naming,
   Judgments, Diagnostic Decisions, final additional Issues/Unverified confirmation.
   Owner assignments determine the exact Diagnostic Decision set. Do not reassign
   Python-proven owners or re-review mechanically validated IaC records without a
   judgment requirement.
-- Read every returned item and its applicable rules/evidence. Related Human facts
-  accompany Naming/diagnostics; other already reviewed facts have an artifact detail
-  reference. Retrieve supporting material when needed, including after resuming;
-  a shared reference does not excuse an unperformed judgment.
+- Read every returned item and its applicable rules and evidence, including after resuming.
 - Each Naming batch includes complete applicable rules and target/policy in shared
   `naming_context`, once per namespace. Resolve each item's `naming_rule_refs` there
   and check applicability within that batch, including mixed Resource Types. Earlier
@@ -65,7 +62,7 @@ Use `issues_scan.py review init|next|page|confirm-page|validate|submit|status|in
   Corruption, Scan mismatch, stale batches and conflicting judgments are explicit
   errors. Do not replace a mismatched/corrupt checkpoint or fabricate decisions.
 - When complete, `export` invokes the existing full `review_snapshot()` validation.
-  Pass the exported nine-field Review JSON to existing `save`; incomplete Review
+  Pass the exported eight-field Review JSON to existing `save`; incomplete Review
   has no partial-report save path. Run the existing post-save Local Loop and retain
   saved reports on its failure, reporting publication and validation separately.
 
@@ -78,7 +75,7 @@ remove checkpoints, so retain the selected external files while resumption is ne
 
 Apply the [local IMPORT handoff rules](../../../../framework/rules/issues-comparison.md#existing-import-parameter-handoffs) to active Parameter Refs and unique cross-stack exports. Compare validated recorded identifiers only on proven paths. Review remaining waits by producer, Model key, pointer and missing evidence. Keep AWS verification and design approval separate.
 
-The scan emits only version 6. Use the Review Controller described above after Scan; do not process a large combined `detail` dump or construct reviewed-ID lists from retrieval alone. Export retains the exact Scan/context and all reviewed ID sets, current diagnostic assignments/decisions, additional current issues and unverified scope. Python-proven single-Service owners require no LLM reassignment. Ambiguous owners require evidence for an assigned Service or an explicit unresolved reason; unknown cause stays unverified even after owner assignment. Follow the [complete Review and Human file contract](../../../../framework/rules/issues-scan.md#commands-and-complete-review). Unsupported artifacts and extra/old Review fields are rejected. There is no partial-result saving API.
+The scan emits only version 6. Use the Review Controller described above after Scan; do not process a large combined `detail` dump or construct reviewed-ID lists from retrieval alone. Export retains the exact Scan/context and all reviewed ID sets, current diagnostic assignments/decisions, additional current issues and unverified scope. Python-proven single-Service owners require no LLM reassignment. Ambiguous owners require evidence for an assigned Service or an explicit unresolved reason; unknown cause stays unverified even after owner assignment. Follow the [complete Review contract](../../../../framework/rules/issues-scan.md#commands-and-complete-review). Unsupported artifacts and extra/old Review fields are rejected. There is no partial-result saving API.
 
 Keep comparison categories separate: `deferred` means reference comparison is on hold, `excluded` means outside the current comparison, `uncompared` means resolution/comparison could not complete, and `error` means a processing/evaluation failure. For validated IMPORT references subject to the existing handoff checks, `unobserved` and `awaiting_handoff` are deferred; `pending_deploy` is excluded. Deferred/excluded records remain in the artifact but receive no Issue ID and do not enter Issue counts. Deferred contributes to partial; pending_deploy does not contribute to uncompared, partial or repair-required counts. Its normal Markdown display is a dedicated exclusion count; causes remain available through explicit detail. Follow the existing [classification and aggregation contract](../../../../framework/rules/issues-comparison.md#comparison-coverage).
 
@@ -88,7 +85,7 @@ Raw cfn-lint is planned from explicit selected CREATE Stack/template mappings in
 
 Use validation_status ERROR/FAIL/INCOMPLETE/CHECKED separately from iac_status, review_required, lint coverage and publication_status. scan returns 2 for processing/input failures, 1 for ordinary/unassigned Error, otherwise 0. A saved artifact with processing errors reports SAVED and exit 2; preservation of acquired results does not make processing successful. Warning/Info or coverage-only do not promote to ordinary issues.
 
-Retrieve bounded summary channels through detail for full coverage; do not ask for all raw diagnostics on stdout. Save the reviewed artifact without comparing current inputs or lint dependencies. Machine notices are scope-marked, non-numbered and generated only from the current Scan. Human confirmations come exclusively from the separate file. After saving, run `blueprint-loop.py --mode local --task-file tasks/<task-name>.md`
+Retrieve bounded summary channels through detail for full coverage; do not ask for all raw diagnostics on stdout. Save the reviewed artifact without comparing current inputs or lint dependencies. Machine notices are scope-marked, non-numbered and generated only from the current Scan. After saving, run `blueprint-loop.py --mode local --task-file tasks/<task-name>.md`
 without `--write`, `--all` or `--staged`. For an `issues_save_only()` Task this checks
 only the report save contract using existing Task/save authority checks: explicit
 services, running or completed status, Required changes/Allowed paths/Modified files, both readable

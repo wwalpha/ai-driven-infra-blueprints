@@ -74,10 +74,9 @@ def read_scan_artifact(path: Path) -> LoadedScan:
             raise ValueError(f"Scan artifact: invalid type at {key}")
     _field(artifact, "warnings", list)
     _field(artifact, "naming_context", dict)
-    for key, child in (("naming", "names"), ("human_confirmations", "confirmations")):
-        parent = _field(artifact, key, dict)
-        if any(type(item) is not dict for item in _field(parent, child, list, key)):
-            raise ValueError(f"Scan artifact: invalid type at {key}.{child}")
+    naming = _field(artifact, "naming", dict)
+    if any(type(item) is not dict for item in _field(naming, "names", list, "naming")):
+        raise ValueError("Scan artifact: invalid type at naming.names")
     overview = _field(artifact, "overview", dict)
     records = _field(overview, "records", dict, "overview")
     for key in ("difference", "uncompared", "error", "matched", "deferred", "excluded"):

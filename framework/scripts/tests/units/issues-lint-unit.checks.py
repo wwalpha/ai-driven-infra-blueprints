@@ -332,7 +332,6 @@ def artifact_fixture(count=150):
         ordinary=[],
         naming={"names": []},
         judgments=[],
-        human_confirmations=[],
         **aggregate(records, "dev", "team", ["s3"]),
     )
     return artifact
@@ -638,12 +637,6 @@ def check_scan_changes_without_cache():
                 patch("issues.runner.mechanical", side_effect=mechanical),
                 patch(
                     "issues.runner.naming_materials", return_value=({"names": []}, [])
-                ),
-                patch(
-                    "issues.runner.human_confirmations",
-                    return_value=dict(
-                        version=1, environment="dev", target="team", confirmations=[]
-                    ),
                 ),
                 patch("issues.runner.target_services", return_value=["codepipeline"]),
                 patch("issues.cfn_lint.run_lint", side_effect=lint),

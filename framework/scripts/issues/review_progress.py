@@ -20,7 +20,6 @@ from .review import (
     review_additions,
     review_snapshot,
     reviewed_ids,
-    validate_confirmations,
     validate_diagnostic_decisions,
     validate_review,
     validate_review_unverified,
@@ -29,7 +28,6 @@ from .review_paging import PAGE_TARGET, pages
 
 SECTIONS = (
     "naming_context",
-    "human_confirmations",
     "naming",
     "judgments",
     "diagnostics",
@@ -82,12 +80,6 @@ class ReviewController:
         a = self._artifact
         if a.get("root") != str(self.root):
             raise ValueError("invalid scan artifact/root")
-        try:
-            validate_confirmations(
-                a["human_confirmations"], a["environment"], a["target"]
-            )
-        except (ValueError, KeyError, TypeError, AttributeError):
-            raise ValueError("Scan artifact: invalid human_confirmations") from None
         self._identity = dict(
             scan_id=a["scan_id"],
             artifact_digest=loaded.raw_sha256,
@@ -112,9 +104,6 @@ class ReviewController:
             )
         self._base = {
             "naming_context": index_items(contexts, "naming context"),
-            "human_confirmations": index_items(
-                a["human_confirmations"]["confirmations"], "Human confirmation"
-            ),
             "naming": index_items(pending_names, "naming"),
             "judgments": index_items(a["judgments"], "judgment"),
             "additions": {
@@ -172,7 +161,6 @@ class ReviewController:
             reviewed_naming_context_id=self._identity["naming_context_id"],
             reviewed_names=list(results["naming"]),
             reviewed_judgments=list(results["judgments"]),
-            reviewed_confirmations=list(results["human_confirmations"]),
             diagnostic_assignments={
                 key: r["assignment"]
                 for key, r in results["judgments"].items()
@@ -207,9 +195,8 @@ class ReviewController:
                 {item["id"]: result["assignment"]},
             )
         if "decision" in fields:
-            confirmations = self._base["human_confirmations"]
             validate_diagnostic_decisions(
-                [item], [result["decision"]], confirmations, self._artifact["services"]
+                [item], [result["decision"]], self._artifact["services"]
             )
         review_additions(self._artifact, result["issues"], self._rule_index)
         validate_review_unverified(self._artifact, result["unverified"])
@@ -382,22 +369,6 @@ class ReviewController:
     def _material(self, section: str, item: Json) -> Json:
         a = self._artifact
         material = dict(item=item)
-        if section in {"naming", "judgments", "diagnostics"}:
-            material["human_confirmations"] = [
-                h
-                for h in self._base["human_confirmations"].values()
-                if (item.get("service") is None or h["service"] == item["service"])
-                and (
-                    h["scope"] == {k: item.get(k) for k in ("resource", "property")}
-                    or any(e["diagnostic_id"] == item["id"] for e in h["exceptions"])
-                )
-            ]
-            material["reviewed_human_context"] = dict(
-                artifact=str(self.artifact_path),
-                section="human_confirmations",
-                service=item.get("service"),
-                detail="detail --section human_confirmations --offset 0 --limit 20",
-            )
         if section == "naming":
             kind = item["resourceType"].partition(".")[0]
             material["naming_rule_refs"] = [

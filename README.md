@@ -172,14 +172,10 @@ python3 framework/scripts/issues_scan.py --task-file tasks/<task-name>.md save -
 python3 framework/scripts/blueprint-loop.py --mode local --task-file tasks/<task-name>.md
 ```
 
-Before switching a target, explicitly register confirmed Human facts in the required
-`issues/<environment>/<target>/human-confirmations.yaml` (an empty confirmations list
-is permitted). Human confirmations use schema v2 and are read-only for issues; they
-store facts, scope, exceptions and evidence without Issue history. No automatic data
-migration exists. Only artifact v6 and the complete Review contract are accepted.
-Scan → Review → immutable Snapshot → atomic replacement of only issues.md and
-iac-issues.md with rollback. Human-file edits require a separate explicitly authorized
-Task with ordinary permissions. Ordinary issues run in the selected checkout
+Scan reads project inputs directly. Review every current diagnostic and retain all
+confirmed violations in the snapshot. Use a fresh Scan and Review after updating
+the Framework. Publication replaces only issues.md and iac-issues.md atomically
+with rollback. Ordinary issues run in the selected checkout
 without a worktree; Framework maintenance uses its separate workflow.
 
 Repeat `--service` for every Human-authorized service in the target before publication. Partial scans report missing services and cannot overwrite the target reports. External evidence can join the complete Scan Review. Follow the linked document for all-name/remaining-judgment review, save-only contracts, partial/error handling, and supported/unsupported CloudFormation scope.

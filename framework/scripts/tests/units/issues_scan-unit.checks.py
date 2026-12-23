@@ -1106,13 +1106,6 @@ def check_scan_accepts_input_changes(tmp_path, input_name):
             side_effect=partial(change_scan_input, comparison, path, validator),
         ),
         patch.object(scan_runner, "naming_materials", return_value=({"names": []}, [])),
-        patch.object(
-            scan_runner,
-            "human_confirmations",
-            return_value=dict(
-                version=2, environment="dev", target="team", confirmations=[]
-            ),
-        ),
         patch.object(scan_runner, "target_services", return_value=["s3"]),
         patch("issues.cfn_lint.run_lint", return_value=lint) as lint_call,
     ):
@@ -1347,13 +1340,6 @@ def check_dependency_view_failure_branches(tmp_path, monkeypatch, failure):
             scan_runner, "mechanical", side_effect=partial(mechanical_result, validator)
         ),
         patch.object(scan_runner, "naming_materials", return_value=({"names": []}, [])),
-        patch.object(
-            scan_runner,
-            "human_confirmations",
-            return_value=dict(
-                version=2, environment="dev", target="team", confirmations=[]
-            ),
-        ),
         patch.object(scan_runner, "target_services", return_value=["s3"]),
         patch("issues.cfn_lint.run_lint", return_value=lint) as lint_call,
     ):
@@ -1461,13 +1447,6 @@ def check_scan_exception_classification(tmp_path, exception):
             scan_runner, "mechanical", side_effect=partial(mechanical_result, validator)
         ),
         patch.object(scan_runner, "naming_materials", return_value=({"names": []}, [])),
-        patch.object(
-            scan_runner,
-            "human_confirmations",
-            return_value=dict(
-                version=2, environment="dev", target="team", confirmations=[]
-            ),
-        ),
         patch.object(scan_runner, "target_services", return_value=["s3"]),
         patch("issues.cfn_lint.run_lint", return_value=lint),
         patch.object(
@@ -1926,8 +1905,6 @@ def fail_service_materials(original, comparison, service=None, **kwargs):
 def check_material_service_isolation(tmp_path, stage, scan_without_lint_worker):
     _exports_support_issues_scan_fixtures.fixture(tmp_path, services=("s3", "sqs"))
     services = ["cloudformation-stacks", "s3", "sqs"]
-    human = tmp_path / "issues/dev/123456789012/human-confirmations.yaml"
-    original_human = human.read_bytes()
     doc = tmp_path / "docs/designs/dev/123456789012/sqs.md"
     doc.write_text(
         doc.read_text(encoding="utf-8") + "\nIndependent review prose\n",
@@ -1983,7 +1960,6 @@ def check_material_service_isolation(tmp_path, stage, scan_without_lint_worker):
                 _exports_support_issues_scan_fixtures.review_for(artifact),
             )
         assert [path.name for path in outputs] == ["issues.md", "iac-issues.md"]
-    assert human.read_bytes() == original_human
 
 
 def interrupted_service(instance):

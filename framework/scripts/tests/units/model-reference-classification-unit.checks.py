@@ -73,15 +73,6 @@ def models(tmp_path, request):
         (tmp_path / "project.json").write_text(
             json.dumps(config) + "\n", encoding="utf-8"
         )
-        human = tmp_path / "issues/qa/team/human-confirmations.yaml"
-        human.parent.mkdir(parents=True)
-        human.write_text(
-            json.dumps(
-                dict(version=2, environment="qa", target="team", confirmations=[])
-            )
-            + "\n",
-            encoding="utf-8",
-        )
         producer, key = resource(
             tmp_path,
             "kms",

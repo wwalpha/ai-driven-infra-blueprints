@@ -30,6 +30,7 @@ from support.issues_scan_fixtures import (
     snapshot_artifact,
     stamp_naming_scan,
     task,
+    write_model,
 )
 from support.issues_scan_fixtures import pytestmark as pytestmark
 from support.pytest_cli import run
@@ -105,18 +106,10 @@ def check_multiple_target_naming_scan_review_save(tmp_path):
         for base in (
             "model/dev",
             "docs/designs/dev",
-            "issues/dev",
             "infra/cloudformation/parameters/dev",
         ):
             parent = root / base
             shutil.copytree(parent / "123456789012", parent / alias)
-        confirmations = root / "issues/dev" / alias / "human-confirmations.yaml"
-        confirmations.write_text(
-            json.dumps(
-                dict(version=2, environment="dev", target=alias, confirmations=[])
-            ),
-            encoding="utf-8",
-        )
         templates = root / "infra/cloudformation/templates"
         (templates / alias).mkdir()
         shutil.copy2(templates / "shared.yaml", templates / alias / "shared.yaml")
@@ -281,7 +274,7 @@ def check_process_revision_reload_export_and_save(tmp_path: Path) -> None:
     resumed.submit(submission(batch))
     resumed.export(output)
     exported = json.loads(output.read_text(encoding="utf-8"))
-    assert len(exported) == 9 and output.read_bytes() != old_export
+    assert len(exported) == 8 and output.read_bytes() != old_export
     assert exported["diagnostic_decisions"] == [
         dict(id="known", outcome="issue", reason="Current diagnostic confirmed")
     ]
@@ -313,17 +306,6 @@ def check_large_review_complete_id_coverage_and_equivalent_reports(tmp_path):
         )
         for i in range(1223)
     ]
-    data["human_confirmations"]["confirmations"] = [
-        dict(
-            id=f"human-{i}",
-            service="s3",
-            fact="application=app",
-            scope=dict(resource=str(i), property="S3.Bucket.BucketName"),
-            exceptions=[],
-            evidence="Explicit fixture Human confirmation",
-        )
-        for i in range(532)
-    ]
     data["judgments"] = [
         dict(
             id=identifier(["note", i]),
@@ -339,7 +321,7 @@ def check_large_review_complete_id_coverage_and_equivalent_reports(tmp_path):
     status = finish(review)
     assert all(value["remaining"] == 0 for value in status["sections"].values())
     assert status["sections"]["naming"]["reviewed"] == 1223
-    assert status["sections"]["human_confirmations"]["reviewed"] == 532
+    assert "human_confirmations" not in status["sections"]
     exported, rendered = publish(review, tmp_path)
     expected = review_for(data)
     assert exported == expected
@@ -349,20 +331,13 @@ def check_large_review_complete_id_coverage_and_equivalent_reports(tmp_path):
 
 def check_scan_automatic_pass_resume_review_export_save(tmp_path):
     root = tmp_path / "repository"
-    fixture(root, services=["cloudwatch-logs", "sqs"])
+    models, _ = fixture(root, services=["cloudwatch-logs", "sqs"])
+    # Keep both automated and individually reviewed names in the same Scan.
+    models["sqs"]["desired.row.001-001.value"] = "`invalid queue name`"
+    write_model(root / "model/dev/123456789012/sqs.properties", models["sqs"])
     human = root / "issues/dev/123456789012/human-confirmations.yaml"
-    facts = json.loads(human.read_text(encoding="utf-8"))
-    facts["confirmations"] = [
-        dict(
-            id="environment-conflict",
-            service="sqs",
-            fact="environment=stg",
-            scope=dict(resource="001", property="QueueName"),
-            exceptions=[],
-            evidence="Explicit synthetic Human fact conflicts with target",
-        )
-    ]
-    human.write_text(json.dumps(facts), encoding="utf-8")
+    human.parent.mkdir(parents=True, exist_ok=True)
+    human.write_text("malformed: [", encoding="utf-8")
     data = scan(
         root,
         "dev",
@@ -375,6 +350,7 @@ def check_scan_automatic_pass_resume_review_export_save(tmp_path):
     ]
     required = review_names(data)
     assert any(n["service"] == "cloudwatch-logs" for n in automatic)
+    assert "human_confirmations" not in data
     assert any(n["service"] == "sqs" for n in required)
     review = controller(tmp_path, data)
     status = review.initialize()
@@ -391,7 +367,8 @@ def check_scan_automatic_pass_resume_review_export_save(tmp_path):
     assert set(reviewed_names) == {n["id"] for n in required}
     exported, _ = publish(review, tmp_path)
     assert set(exported["reviewed_names"]) == {n["id"] for n in required}
-    assert exported["reviewed_confirmations"] == ["environment-conflict"]
+    assert "reviewed_confirmations" not in exported
+    assert human.read_text(encoding="utf-8") == "malformed: ["
     snapshot = json.loads(review_snapshot(data, exported).data)
     assert set(snapshot["automatically_reviewed_names"]) == {n["id"] for n in automatic}
     assert len(snapshot["naming"]["names"]) == len(data["naming"]["names"])
@@ -401,7 +378,6 @@ def check_scan_automatic_pass_resume_review_export_save(tmp_path):
 
 def verify_automatic_names(tmp_path, context, source):
     tmp_path.mkdir()
-    # Reuse only Scan naming evidence. Keep SQS confirmations and progress separate.
     data = snapshot_artifact(tmp_path / "repository", services=["cloudwatch-logs"])
     data["naming_context"] = dict(
         context, target_context=dict(context["target_context"])

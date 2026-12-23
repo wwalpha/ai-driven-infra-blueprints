@@ -117,7 +117,6 @@ def test_datasource_naming(mode, source_id, invalid):
     material, _ = naming_materials(comparison)
     artifact = {
         "naming_context": material,
-        "human_confirmations": {"confirmations": []},
     }
     violations = {
         item["property"]: naming_violations(artifact, item)

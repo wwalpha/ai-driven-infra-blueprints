@@ -50,7 +50,6 @@ def parser():
             "ordinary",
             "naming",
             "judgments",
-            "human_confirmations",
             "iac",
             "iac_issues",
             "machine_diagnostics",

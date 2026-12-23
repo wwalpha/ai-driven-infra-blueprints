@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Review progress mechanics; naming/Human/diagnostic semantics stay in their own UTs."""
+"""Review progress mechanics; naming/diagnostic semantics stay in their own UTs."""
 
 import ast
 import io
@@ -363,16 +363,6 @@ def revision_controller(tmp_path: Path) -> ReviewController:
     data = named_artifact(tmp_path, 2)
     data["ordinary"] = [dict(id="known", service="s3", message="Proven diagnostic")]
     data["judgments"] = [dict(id="note", service="s3", kind="note")]
-    data["human_confirmations"]["confirmations"] = [
-        dict(
-            id="human",
-            service="s3",
-            fact="application=app",
-            scope=dict(resource="0", property="Name"),
-            exceptions=[],
-            evidence="Human fact",
-        )
-    ]
     stamp_naming_scan(data)
     review = controller(tmp_path, data)
     review.initialize()
@@ -384,7 +374,6 @@ def revision_controller(tmp_path: Path) -> ReviewController:
     "section,key",
     [
         ("naming_context", None),
-        ("human_confirmations", "human"),
         ("naming", "name-0"),
         ("judgments", "note"),
         ("diagnostics", "known"),
@@ -420,7 +409,7 @@ def check_explicit_revision_revalidates_and_preserves_other_results(
         finish(review)
     review.export(tmp_path / "review.json")
     exported = json.loads((tmp_path / "review.json").read_text(encoding="utf-8"))
-    assert len(exported) == 9
+    assert len(exported) == 8
     assert exported["issues"] == request["result"]["issues"]
     assert exported["unverified"] == request["result"]["unverified"]
 
@@ -593,7 +582,7 @@ def check_owner_revision_invalidates_only_affected_decisions(
     review.submit(result)
     review.export(tmp_path / "review.json")
     exported = json.loads((tmp_path / "review.json").read_text(encoding="utf-8"))
-    assert len(exported) == 9 and exported["issues"] == final["result"]["issues"]
+    assert len(exported) == 8 and exported["issues"] == final["result"]["issues"]
     assert {d["id"] for d in exported["diagnostic_decisions"]} == (
         {"known", "other-owner", "owner"} if new else {"known", "other-owner"}
     )
@@ -888,36 +877,13 @@ def check_invalid_batch_is_atomic_and_retryable(tmp_path, fault):
         assert review.status()["sections"]["naming"]["reviewed"] == 2
 
 
-def check_reordered_batch_results_and_human_context_references(tmp_path):
+def check_reordered_batch_results(tmp_path):
     data = named_artifact(tmp_path, 2)
-    data["human_confirmations"]["confirmations"] = [
-        dict(
-            id="related",
-            service="s3",
-            fact="application=app",
-            scope=dict(resource="0", property="S3.Bucket.BucketName"),
-            exceptions=[],
-            evidence="Human confirmed",
-        ),
-        dict(
-            id="unrelated",
-            service="s3",
-            fact="different setting",
-            scope=dict(resource="999", property="Other"),
-            exceptions=[],
-            evidence="Human confirmed",
-        ),
-    ]
     review = controller(tmp_path, data)
     review.initialize()
-    for _ in range(2):
-        review.submit(submission(review.next_batch()))
+    review.submit(submission(review.next_batch()))
     batch = review.next_batch(limit=2)
-    assert [h["id"] for h in batch["items"][0]["human_confirmations"]] == ["related"]
-    assert not batch["items"][1]["human_confirmations"]
-    assert (
-        batch["items"][0]["reviewed_human_context"]["section"] == "human_confirmations"
-    )
+    assert batch["section"] == "naming"
     result = submission(batch)
     result["results"].reverse()
     review.submit(result)
@@ -996,7 +962,7 @@ def check_scan_identity_mismatch_preserves_checkpoint(tmp_path, fault):
         data["naming_context"] = {"review_policy": "different"}
         data["naming_context_id"] = identifier(data["naming_context"])
     else:
-        data["target"] = data["human_confirmations"]["target"] = "other"
+        data["target"] = "other"
     if fault in {"context", "scope"}:
         stamp_naming_scan(data)
     review.artifact_path.write_text(encoded(data), encoding="utf-8")
@@ -1106,7 +1072,7 @@ def check_owner_decision_dependency_and_existing_export(tmp_path):
     output = tmp_path / "review.json"
     review.export(output)
     exported = json.loads(output.read_text())
-    assert set(exported) == set(review_for(data)) and len(exported) == 9
+    assert set(exported) == set(review_for(data)) and len(exported) == 8
     assert {d["id"] for d in exported["diagnostic_decisions"]} == {
         "known",
         "input_invalid",
@@ -1169,9 +1135,7 @@ def check_incomplete_export_rejected_and_final_validation_used(tmp_path):
     assert json.loads(output.read_text()) == review_for(review.artifact)
 
 
-@pytest.mark.parametrize(
-    "channel", ["naming", "judgments", "human_confirmations", "ordinary"]
-)
+@pytest.mark.parametrize("channel", ["naming", "judgments", "ordinary"])
 def check_duplicate_inventory_rejected(tmp_path, channel):
     data = named_artifact(tmp_path, 1)
     if channel == "naming":
@@ -1180,16 +1144,6 @@ def check_duplicate_inventory_rejected(tmp_path, channel):
         data["judgments"] = [dict(id="same", kind="note")] * 2
     elif channel == "ordinary":
         data["ordinary"] = [dict(id="same", service="s3", message="bad")] * 2
-    else:
-        human = dict(
-            id="same",
-            service="s3",
-            fact="fact",
-            scope=dict(resource="1", property="Name"),
-            exceptions=[],
-            evidence="Human",
-        )
-        data["human_confirmations"]["confirmations"] = [human, human]
     with pytest.raises(ValueError):
         controller(tmp_path, data)
 

@@ -972,7 +972,6 @@ def test_scan_save_owns_codebuild_and_deduplicates(
                     for item in unowned
                 },
                 issues=[],
-                reviewed_confirmations=[],
                 diagnostic_decisions=[
                     dict(
                         id=item["id"],

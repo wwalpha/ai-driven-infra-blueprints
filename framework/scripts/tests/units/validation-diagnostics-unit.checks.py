@@ -1263,13 +1263,6 @@ def check_scan_artifact_keeps_diagnostics_and_incomplete_metadata(
         patch.object(scan_runner, "view_text", return_value=""),
         patch.object(scan_runner, "review_materials", return_value=[]),
         patch.object(scan_runner, "naming_materials", return_value=({"names": []}, [])),
-        patch.object(
-            scan_runner,
-            "human_confirmations",
-            return_value=dict(
-                version=2, environment="dev", target="team", confirmations=[]
-            ),
-        ),
         patch.object(scan_runner, "target_services", return_value=["s3"]),
         patch.object(
             scan_runner._imports_issues_cfn_lint, "run_lint", return_value=lint

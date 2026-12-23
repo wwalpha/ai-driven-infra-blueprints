@@ -15,7 +15,7 @@ Render notices as concise target/check/reason text with necessary evidence; do n
 internal JSON or IDs. A processing failure also recorded as unverified appears once under
 processing errors, retaining incomplete status. Warnings remain non-numbered. A zero Issue count with incomplete coverage says検証未完了. Warning
 sections remain separate from ordinary numbered Issues.
-The generated reports hold no confirmed Human facts as authority and no old IDs,
+The generated reports hold no old IDs,
 resolved history, service blocks or verification-target restoration metadata.
 
 Reuse `iac_report()` and the one existing aggregation/index. No second scan,

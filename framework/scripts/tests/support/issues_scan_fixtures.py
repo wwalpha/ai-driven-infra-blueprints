@@ -98,12 +98,6 @@ def render_iac(root, path, environment, directory, services, records, display=No
 
 def fixture(root, stacks=1, services=("s3", "cloudwatch-logs", "sqs"), parts=False):
     # Only synthetic Project data is created here.
-    write(
-        root / "issues/dev/123456789012/human-confirmations.yaml",
-        json.dumps(
-            dict(version=2, environment="dev", target="123456789012", confirmations=[])
-        ),
-    )
     target = {
         "environment": "dev",
         "awsAccountId": "123456789012",
@@ -448,9 +442,6 @@ def summary_fixture():
         ordinary=[],
         naming=dict(names=names),
         judgments=judgments,
-        human_confirmations=dict(
-            version=2, environment="dev", target="cde", confirmations=[]
-        ),
         checks=1,
         executed_at="2026-10-08T00:00:00Z",
         **aggregate(records, "dev", "cde", ["glue", "iam", "s3"], display),
@@ -585,9 +576,6 @@ def review_for(artifact):
         reviewed_judgments=[item["id"] for item in artifact["judgments"]],
         diagnostic_assignments={},
         issues=[],
-        reviewed_confirmations=[
-            item["id"] for item in artifact["human_confirmations"]["confirmations"]
-        ],
         diagnostic_decisions=[
             dict(id=item["id"], outcome="issue", reason="Current diagnostic confirmed")
             for item in [
@@ -621,9 +609,6 @@ def snapshot_artifact(
         naming={"names": []},
         judgments=[],
         executed_at="2026-10-25T00:00:00Z",
-        human_confirmations=dict(
-            version=2, environment="dev", target=target, confirmations=[]
-        ),
         warnings=[],
         information=[],
         unverified=[],

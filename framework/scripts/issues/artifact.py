@@ -130,15 +130,7 @@ def review_payload(artifact, artifact_path):
         review_required=dict(
             names=len(pending_names),
             judgments=len(artifact["judgments"]),
-            policy="naming_context、AUTO_PASS以外のnaming、judgmentsの全IDと、全Human確定情報・今回の診断を確認する。AUTO_PASSは個別LLM Review不要。",
-        ),
-        human_confirmations=dict(
-            total=len(artifact["human_confirmations"]["confirmations"]),
-            items=[
-                brief(line)
-                for line in artifact["human_confirmations"]["confirmations"][:3]
-            ],
-            omitted=max(0, len(artifact["human_confirmations"]["confirmations"]) - 3),
+            policy="naming_context、AUTO_PASS以外のnaming、judgmentsの全IDと、今回の診断を確認する。AUTO_PASSは個別LLM Review不要。",
         ),
         cfn_lint=dict(
             status=artifact.get("cfn_lint", {}).get("status", "not_run"),
@@ -147,7 +139,7 @@ def review_payload(artifact, artifact_path):
                 artifact.get("cfn_lint", {}).get("coverage", []), "lint_coverage"
             ),
         ),
-        detail="issues_scan.py detail --artifact <path> --section naming_context|naming|judgments|ordinary|check_results|human_confirmations|iac_issues|iac|warnings|information|unverified|processing_errors; --offset 0 --limit 50; IaC: --category <分類> / --issue-id ISSUE-<id>",
+        detail="issues_scan.py detail --artifact <path> --section naming_context|naming|judgments|ordinary|check_results|iac_issues|iac|warnings|information|unverified|processing_errors; --offset 0 --limit 50; IaC: --category <分類> / --issue-id ISSUE-<id>",
     )
 
 
@@ -237,8 +229,6 @@ def detail_payload(
         content = artifact["cfn_lint"]["coverage"]
     elif section == "check_results":
         content = artifact.get(section, [])
-    elif section == "human_confirmations":
-        content = artifact[section]["confirmations"]
     else:
         content = artifact[section]
     page = content[offset : offset + limit]

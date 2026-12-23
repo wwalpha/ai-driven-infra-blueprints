@@ -28,8 +28,7 @@ python3 framework/scripts/issues_scan.py --task-file tasks/save-local-issues.md 
 
 Register the migration contract before any repository write. Declare all authorized
 services and exact report paths, its own Task, Requirement IDs and `exists:` Acceptance.
-Keep the read-only Human file out of both path declarations. Complete
-final validation under [Validation policy](loop-engineering.md#validation-policy).
+Complete final validation under [Validation policy](loop-engineering.md#validation-policy).
 Actual validation errors are FAIL, even when diagnostic reports were saved.
 
 Only artifact v6 is supported. Temporary Scan/Review files remain outside the
@@ -45,7 +44,6 @@ The Review has exactly these keys:
   "reviewed_naming_context_id": "this Scan naming context ID",
   "reviewed_names": ["all Naming IDs other than AUTO_PASS"],
   "reviewed_judgments": ["all judgment IDs"],
-  "reviewed_confirmations": ["all Human confirmation IDs"],
   "diagnostic_assignments": {
     "ambiguous diagnostic ID": {"status": "assigned", "service": "service-id", "evidence": "Verified source and Resource"},
     "unresolved diagnostic ID": {"status": "unresolved", "reason": "Shared source has no proven owner"}
@@ -60,14 +58,10 @@ The Review has exactly these keys:
 
 Scan retains every Naming ID, Provider result, applicable rules and deterministic decision: `AUTO_PASS` (mandatory checks proven), `VIOLATION_CANDIDATE` (evidenced mandatory violation), or `REVIEW_REQUIRED` (evidence missing for an applicable mandatory check). Recommended Pattern differences, optional additions/omissions, unknown optional components and missing source-service guesses alone never require Review. An unresolved mandatory constraint cannot AUTO_PASS.
 
-Review every non-AUTO_PASS naming ID and every judgment/confirmation ID, with no duplicates or sampling. Snapshot and Controller recompute automatic decisions from Scan evidence, reject forged decisions/duplicate IDs and require the exact remaining IDs in `reviewed_names`. Snapshot retains `automatically_reviewed_names` separately; their union with reviewed IDs covers every Scan name. Every Naming entry requires its Scan-generated decision and matching target context; reject incomplete artifacts and require an explicit rescan and Review. Existing machine diagnostics and all Human confirmations remain mandatory even for AUTO_PASS names. Submit
+Review every non-AUTO_PASS naming ID and every judgment ID, with no duplicates or sampling. Snapshot and Controller recompute automatic decisions from Scan evidence, reject forged decisions/duplicate IDs and require the exact remaining IDs in `reviewed_names`. Snapshot retains `automatically_reviewed_names` separately; their union with reviewed IDs covers every Scan name. Every Naming entry requires its Scan-generated decision and matching target context; reject incomplete artifacts and require an explicit rescan and Review. Existing machine diagnostics remain mandatory even for AUTO_PASS names. Submit
 one decision for each current ordinary input violation or owner-assigned input violation.
 Assignments cover exactly the owner-ambiguous diagnostic IDs. Python-proven owners require no assignment. Assigned decisions require a selected service and nonempty evidence; unresolved decisions require a nonempty reason and retain their diagnostic ID in unverified. Only input_invalid diagnostics with a proven owner can become ordinary Issues. check_failure remains in processing_errors and unverified; dependency_wait and unclassified remain unverified even after owner assignment. Every ID still requires review. Decisions cover only ordinary input violations and owner-assigned input violations; unresolved diagnostics never become Issues.
-`issue` decisions require ID/outcome/reason. `excluded` and `conflict` additionally
-require `confirmation_id`, `target: {resource, property}` and current `evidence`.
-An exclusion requires the confirmed exception's Rule/diagnostic ID/condition and exact
-applicable structured diagnostic scope; Review `target` never supplies missing
-diagnostic identity. `issues`
+Each decision requires exactly id, outcome and reason. Only the outcome `issue` is accepted. The `issues` list
 contains additional current LLM findings with service/message and optional relative
 source path/positive line, resource/property/rule. Additional Naming Issues use
 `rule: "review.naming"`, the exact `naming_item_id`, matching service/resource/property,

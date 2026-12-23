@@ -3,7 +3,7 @@
 ## Review Controller
 
 `issues/review_progress.py` manages only Review execution. Scan artifact v6, bounded
-`detail --offset --limit`, diagnostic/naming/Human semantics, whole-target Task
+`detail --offset --limit`, diagnostic/naming semantics, whole-target Task
 checks and report publication remain unchanged. `review init` validates the saved
 artifact and indexes all required IDs, excluding recomputed AUTO_PASS names; its bounded response reports section counts and the automatic count. AUTO_PASS names remain in paged Scan detail and never enter individual Naming batches or checkpoint acknowledgements.
 Naming Context is partitioned into its target/policy and individual rule materials; oversized materials are losslessly paged. The existing `reviewed_naming_context_id` is emitted
@@ -22,8 +22,7 @@ Dependent final findings may remain as an unconfirmed draft during re-review.
 `expected_ids`, complete `items` and the submission contract within the byte limit. It records issuance, never confirmation. Validate every submission before Submit; validation is read-only and Submit reloads and revalidates the checkpoint. Correct only submission errors and preserve accepted results. Resume with Status using the same Scan and checkpoint.
 When one complete item exceeds the safe limit, Next issues it alone with page count and material digest. Use `review page --section <section> --id <id> --batch-id <batch-id> --page-index <zero-based-index>` with the same artifact and checkpoint. Read each page, then use `review confirm-page` with the same arguments plus `--material-digest <digest> --page-digest <digest>` from that page. Fetching alone does not confirm. Concatenate the `content` strings in index order and decode JSON to reconstruct the complete Batch and its shared Naming Context. Validate and Submit reject any missing confirmation. Status shows missing pages; after interruption, reuse the same Scan and checkpoint and run Next to retain progress. A stale Batch or mismatched digest is rejected: inspect Status and reacquire the current Batch and page before confirming.
 
-Items carry original masked Scan material, explicit matching Human facts and reference access to other
-previously reviewed Human facts. Judgments retain diagnostic ownership evidence and
+Items carry masked Scan material. Judgments retain diagnostic ownership evidence and
 selected services. No machine IaC record set is added to LLM work.
 Naming batches carry shared `naming_context`: complete target/policy plus `rules`
 indexed by namespace. Each item's `naming_rule_refs` selects its common/service
@@ -65,8 +64,7 @@ Judgments create new Diagnostic Decision IDs; check_failure/dependency_wait/uncl
 and unresolved owners retain existing unverified/processing behavior.
 `issues` and `unverified` use the existing Review contracts and may be recorded in
 any batch, with final additional-finding confirmation after all decisions. Existing
-Review validation functions check assignments, decisions, Naming evidence, Human
-exceptions, additions and unverified scope, without a second implementation.
+Review validation functions check assignments, decisions, Naming evidence, additions and unverified scope, without a second implementation.
 
 Submit checks the issued Batch/complete ID set, every explicit result and cumulative
 Issue consistency before one atomic checkpoint replacement. Invalid batches persist
@@ -120,8 +118,8 @@ discard only removed diagnostics or decisions whose diagnostic scope changed,
 revalidate retained decisions, and leave newly required IDs pending. An evidence-only
 assignment change that leaves diagnostic scope unchanged retains its valid decision.
 Revalidate all retained results and cumulative Issues/Unverified for every correction,
-including Naming and Human Review. These operations correct Review results only;
-they cannot modify the Scan's rules, names, Human facts or diagnostics.
+including Naming Review. These operations correct Review results only;
+they cannot modify the Scan's rules, names or diagnostics.
 Any changed non-final result returns final additional-finding confirmation to pending;
 its existing findings remain in the checkpoint as `reviewed: false` and are presented
 as `previous_result` by the final Next batch. Re-review and explicitly retain/correct/
@@ -141,7 +139,7 @@ section, `complete` and `exportable`. Diagnostic totals are determined from comp
 Owner judgments; `pending_dependency` explicitly marks the still-open decision set.
 Completion requires all sections, including final additions, plus full validation.
 `export --review /tmp/issues-review.json` refuses pending IDs and always calls
-`review_snapshot()` before atomically writing exactly the nine-field Review above.
+`review_snapshot()` before atomically writing exactly the eight-field Review above.
 Errors identify the invalid batch/result ID and reason; status/next locate remaining
 IDs. Export never writes reports or grants save authority.
 

@@ -38,7 +38,7 @@ from .ownership import resolve
 from .policy_json import CHECK_ID as POLICY_JSON_CHECK
 from .policy_json import MARKERS, POLICY_SERVICES, check_saved_policy_json
 from .records import identifier, safe_text
-from .review import human_confirmations, naming_decision
+from .review import naming_decision
 
 
 @task_read_scope
@@ -454,7 +454,6 @@ def scan(root, environment, directory, services, *, fresh=False, jobs=1, progres
     scope = selected_scope(environment, directory, services)
     scan_id = uuid.uuid4().hex
     all_services = target_services(root, environment, directory)
-    human = human_confirmations(root, environment, directory)
     comparison = Comparison(root, environment, directory, services)
     stages = Findings(root)
     for service in services:
@@ -743,7 +742,6 @@ def scan(root, environment, directory, services, *, fresh=False, jobs=1, progres
         naming=naming,
         judgments=judgments,
         warnings=warnings,
-        human_confirmations=human,
         information=lint.pop("information") + validator.findings.information,
         unverified=unverified,
         processing_errors=processing,
@@ -761,7 +759,6 @@ def scan(root, environment, directory, services, *, fresh=False, jobs=1, progres
         "processing_errors",
         "naming_context",
         "naming",
-        "human_confirmations",
     ):
         artifact[key] = comparison.redacted(artifact[key])
     artifact["checks"] = validator.checks + stages.checks

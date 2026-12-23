@@ -136,12 +136,6 @@ def test_scan_ignores_display_sync_and_keeps_independent_checks(pipeline, equal)
     root, _, path, _, expected = pipeline
     if equal:
         path.write_text(expected, encoding="utf-8")
-    human = root / "issues/qa/team/human-confirmations.yaml"
-    human.parent.mkdir(parents=True)
-    human.write_text(
-        json.dumps(dict(version=2, environment="qa", target="team", confirmations=[])),
-        encoding="utf-8",
-    )
     with (
         patch.object(
             sync_runtime,
@@ -481,22 +475,6 @@ def collected(pipeline):
         root, ["codepipeline"], ordinary=records, target="team"
     )
     artifact.update(environment="qa", unverified=findings.unverified)
-    artifact["human_confirmations"].update(
-        environment="qa",
-        confirmations=[
-            dict(
-                id="human",
-                service="codepipeline",
-                fact="ビルド設定を確認済み",
-                scope=dict(
-                    resource="CodePipeline_Pipeline_001",
-                    property="Stages[2].Actions[1].Configuration.ProjectName",
-                ),
-                exceptions=[],
-                evidence="Human input",
-            )
-        ],
-    )
     comparison.run = lambda: []
     (
         comparison.rows,
@@ -530,11 +508,6 @@ def collected(pipeline):
         patch.object(scan_runner, "view_text", return_value=""),
         patch.object(scan_runner, "review_materials", return_value=[]),
         patch.object(scan_runner, "naming_materials", return_value=({"names": []}, [])),
-        patch.object(
-            scan_runner,
-            "human_confirmations",
-            return_value=artifact["human_confirmations"],
-        ),
         patch.object(scan_runner, "target_services", return_value=["codepipeline"]),
         patch.object(
             scan_runner._imports_issues_cfn_lint, "run_lint", return_value=lint
@@ -548,9 +521,7 @@ def collected(pipeline):
 
 
 @pytest.mark.parametrize("artifact_format", ["current", "v16"])
-def test_cause_identity_keeps_all_routes_review_snapshot_and_human(
-    pipeline, artifact_format
-):
+def test_cause_identity_keeps_all_routes_review_snapshot(pipeline, artifact_format):
     root, _, path, _, _ = pipeline
     findings, artifact = collected(pipeline)
     if artifact_format == "v16":
@@ -619,40 +590,7 @@ def test_cause_identity_keeps_all_routes_review_snapshot_and_human(
     snapshot = json.loads(reviewed.data)
     assert len(snapshot["ordinary"]) == 16
     assert snapshot["ordinary"] == json.loads(json.dumps(artifact["ordinary"]))
-    assert snapshot["human_confirmations"] == artifact["human_confirmations"]
     assert snapshot["unverified"] == artifact["unverified"]
-    selected = next(
-        item
-        for item in artifact["ordinary"]
-        if item["property"]
-        == artifact["human_confirmations"]["confirmations"][0]["scope"]["property"]
-    )
-    human = deepcopy(artifact)
-    human["human_confirmations"]["confirmations"][0]["exceptions"] = [
-        dict(
-            rule=selected["rule"],
-            diagnostic_id=selected["id"],
-            condition="Human exception",
-        )
-    ]
-    decision = next(
-        item for item in review["diagnostic_decisions"] if item["id"] == selected["id"]
-    )
-    decision.update(
-        outcome="excluded",
-        confirmation_id="human",
-        target=dict(resource=selected["resource"], property=selected["property"]),
-        evidence="Human confirmed this original diagnostic",
-    )
-    excluded = json.loads(review_snapshot(human, review).data)
-    assert len(excluded["ordinary"]) == 15
-    assert (
-        sum(
-            item["diagnostic"]["cause_key"] == selected["diagnostic"]["cause_key"]
-            for item in excluded["ordinary"]
-        )
-        == 3
-    )
     assert before == artifact
     if artifact_format == "v16":
         return

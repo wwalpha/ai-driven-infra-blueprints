@@ -105,7 +105,7 @@ If applicability is unknown, read the section before omitting it.
 
 ## Issues report publication
 
-Retain Scope checks, atomic publication/rollback and read-only Human confirmations.
+Retain Scope checks, atomic publication and rollback.
 Save only issues.md/iac-issues.md; ignore `iac-issues.state.json` without updating or deleting it.
 
 Service-scoped report-only issues `migration` follows [Snapshot and publication](issues-investigation.md#snapshot-and-publication)

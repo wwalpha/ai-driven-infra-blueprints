@@ -24,8 +24,7 @@ from issues.materials import naming_materials
 from issues.publication import render_snapshot, save_scan
 from issues.records import identifier
 from issues.review import (
-    component_facts,
-    human_confirmations,
+    confirmed_components,
     naming_decision,
     review_names,
     review_snapshot,
@@ -60,23 +59,6 @@ if not __debug__:
     raise SystemExit("Focused checks require assertions; run without -O")
 
 
-def confirmation():
-    return dict(
-        id="human-1",
-        service="s3",
-        fact="Human approved an existing name",
-        scope=dict(resource="001", property="S3.Bucket.BucketName"),
-        exceptions=[
-            dict(
-                rule="design.service",
-                diagnostic_id="current",
-                condition="Existing name is permitted",
-            )
-        ],
-        evidence="Explicit Human decision",
-    )
-
-
 def reviewed_artifact(root):
     data = snapshot_artifact(
         root,
@@ -91,23 +73,7 @@ def reviewed_artifact(root):
             )
         ],
     )
-    data["human_confirmations"]["confirmations"] = [confirmation()]
     return data
-
-
-def human_decision(data, outcome="excluded"):
-    review = review_for(data)
-    review["diagnostic_decisions"] = [
-        dict(
-            id="current",
-            outcome=outcome,
-            reason="Reviewed the explicit exception",
-            confirmation_id="human-1",
-            target=dict(resource="001", property="S3.Bucket.BucketName"),
-            evidence="Current Resource 001 BucketName matches the confirmed exception",
-        )
-    ]
-    return review
 
 
 def check_snapshot_replaces_inventory(tmp_path):
@@ -688,7 +654,6 @@ def check_independent_issue_on_naming_property(tmp_path, kind, prop):
     (
         "pattern",
         "value",
-        "confirmations",
         "expected",
         "observed",
         "accepted",
@@ -698,7 +663,6 @@ def check_independent_issue_on_naming_property(tmp_path, kind, prop):
         (
             "vpc-{{application}}-{{environment}}",
             "vpc-other-stg",
-            {"application": "venusinf"},
             "venusinf",
             "invented",
             False,
@@ -707,7 +671,6 @@ def check_independent_issue_on_naming_property(tmp_path, kind, prop):
         (
             "vpc-{{application}}-{{environment}}",
             "vpc-other-stg",
-            {"application": "venusinf"},
             "unconfirmed",
             "other",
             False,
@@ -716,7 +679,6 @@ def check_independent_issue_on_naming_property(tmp_path, kind, prop):
         (
             "vpc-{{application}}-{{environment}}",
             "vpc-other-dev",
-            {},
             "venusinf",
             "other",
             False,
@@ -725,7 +687,6 @@ def check_independent_issue_on_naming_property(tmp_path, kind, prop):
         (
             "vpc-{{application}}-{{environment}}",
             "vpc-venusinf-dev",
-            {"application": "venusinf"},
             "dev",
             "stg",
             False,
@@ -734,7 +695,6 @@ def check_independent_issue_on_naming_property(tmp_path, kind, prop):
         (
             "vpc-{{application}}-{{environment}}[-{{suffix}}]",
             "vpc-other-stg-x",
-            {"application": "venusinf", "suffix": "confirmed"},
             "dev",
             "stg",
             False,
@@ -743,16 +703,14 @@ def check_independent_issue_on_naming_property(tmp_path, kind, prop):
         (
             "vpc-{{application}}-{{environment}}",
             "vpc-other-stg",
-            {"application": "venusinf"},
             "venusinf",
             "other",
-            True,
+            False,
             None,
         ),
         (
             "vpc-{{application}}-{{environment}}",
             "vpc-other-stg",
-            {"application": "venusinf"},
             "dev",
             "stg",
             True,
@@ -761,7 +719,6 @@ def check_independent_issue_on_naming_property(tmp_path, kind, prop):
         (
             "vpc-{{application}}-{{environment}}",
             "vpc-venusinf-test-dev",
-            {"application": "venusinf"},
             "dev",
             "test-dev",
             False,
@@ -770,16 +727,6 @@ def check_independent_issue_on_naming_property(tmp_path, kind, prop):
         (
             "vpc-{{application}}-{{environment}}",
             "vpc-other-dev",
-            {"application": "venusinf"},
-            "venusinf",
-            "other",
-            True,
-            None,
-        ),
-        (
-            "vpc-{{application}}-{{environment}}",
-            "vpc-other-dev",
-            {},
             "dev",
             "other",
             False,
@@ -788,7 +735,6 @@ def check_independent_issue_on_naming_property(tmp_path, kind, prop):
         (
             "vpc-{{application}}-{{environment}}[-{{suffix}}]",
             "vpc-venusinf-test-dev",
-            {"application": "venusinf"},
             "dev",
             "test-dev",
             False,
@@ -797,7 +743,6 @@ def check_independent_issue_on_naming_property(tmp_path, kind, prop):
         (
             "vpc-{{application}}-{{environment}}[-{{suffix}}]",
             "vpc-venusinf-dev-extra",
-            {"application": "venusinf"},
             "dev",
             "dev-extra",
             False,
@@ -806,7 +751,6 @@ def check_independent_issue_on_naming_property(tmp_path, kind, prop):
         (
             "vpc-{{application}}-{{environment}}",
             "vpc-venusinf-test-dev",
-            {"application": "venusinf"},
             "dev",
             "test-dev",
             False,
@@ -819,7 +763,6 @@ def check_confirmed_components_together(
     tmp_path,
     pattern,
     value,
-    confirmations,
     expected,
     observed,
     accepted,
@@ -852,17 +795,6 @@ def check_confirmed_components_together(
             value=value,
             value_available=True,
         )
-    ]
-    data["human_confirmations"]["confirmations"] = [
-        dict(
-            id=key,
-            service="vpc",
-            fact=f"{key}={val}",
-            scope=dict(resource="001", property="Name"),
-            exceptions=[],
-            evidence="Human confirmation",
-        )
-        for key, val in confirmations.items()
     ]
     stamp_naming_scan(data)
     review = review_for(data)
@@ -965,14 +897,6 @@ def check_non_naming_unverified_contract(tmp_path):
             None,
             None,
         ),
-        (
-            "EC2.VPC",
-            "vpc-{{application}}-{{environment}}",
-            "vpc-other-dev",
-            "confirmed_mismatch",
-            "example",
-            "other",
-        ),
     ],
 )
 def check_naming_review_real_patterns_and_confirmed_values(
@@ -1007,17 +931,6 @@ def check_naming_review_real_patterns_and_confirmed_values(
         required_missing=value is None,
     )
     data["naming"]["names"] = [item]
-    if expected == "example":
-        data["human_confirmations"]["confirmations"] = [
-            dict(
-                id="app",
-                service="vpc",
-                fact="application=example",
-                evidence="Human confirmed application",
-                scope=dict(resource="001", property=prop),
-                exceptions=[],
-            )
-        ]
     stamp_naming_scan(data)
     review = review_for(data)
     if violation:
@@ -1149,124 +1062,16 @@ def check_save_authority_reselects_live_task(tmp_path, monkeypatch, selection):
         assert task_name == name
 
 
-def check_human_exception_and_conflict(tmp_path):
+@pytest.mark.parametrize("outcome", ["excluded", "conflict"])
+def check_review_cannot_remove_current_diagnostic(tmp_path, outcome):
     data = reviewed_artifact(tmp_path)
-    path = tmp_path / "issues/dev/123456789012/human-confirmations.yaml"
-    write(
-        path, "# Human facts are read-only\n" + json.dumps(data["human_confirmations"])
-    )
+    review = review_for(data)
     assert (
-        human_confirmations(tmp_path, "dev", "123456789012")
-        == data["human_confirmations"]
+        json.loads(review_snapshot(data, review).data)["ordinary"] == data["ordinary"]
     )
-    original = path.read_bytes()
-    with task(tmp_path, ["s3"]):
-        outputs, snapshot, _ = save_scan(tmp_path, data, human_decision(data))
-        assert [output.name for output in outputs] == ["issues.md", "iac-issues.md"]
-        assert "latest naming diagnostic" not in outputs[0].read_text()
-        assert "未解決issueなし" in outputs[0].read_text()
-        assert summary(json.loads(snapshot.data))["validation_status"] == "CHECKED"
-        assert summary(json.loads(snapshot.data))["review_required"] is False
-        outputs, snapshot, _ = save_scan(
-            tmp_path, data, human_decision(data, "conflict")
-        )
-    assert "human.confirmation_conflict" in outputs[0].read_text()
-    assert "latest naming diagnostic" in outputs[0].read_text()
-    assert "検証: 未完了" in outputs[0].read_text()
-    assert path.read_bytes() == original
-
-
-@pytest.mark.parametrize(
-    "fault",
-    [
-        "id",
-        "service",
-        "resource",
-        "property",
-        "evidence",
-        "exceptions",
-        "missing_resource",
-        "missing_property",
-        "missing_rule",
-        "wildcard_resource",
-        "wildcard_property",
-        "wrong_property",
-        "wrong_rule",
-        "wrong_diagnostic",
-        "public_access",
-    ],
-)
-def check_exclusion_scope(tmp_path, fault):
-    data = reviewed_artifact(tmp_path)
-    review = human_decision(data)
-    if fault == "id":
-        review["diagnostic_decisions"][0]["confirmation_id"] = "unknown"
-    elif fault in {"service", "exceptions"}:
-        data["human_confirmations"]["confirmations"][0][fault] = (
-            "sqs" if fault == "service" else []
-        )
-    elif fault == "evidence":
-        review["diagnostic_decisions"][0][fault] = ""
-    elif fault.startswith("missing_"):
-        data["ordinary"][0].pop(fault.removeprefix("missing_"))
-    elif fault.startswith("wildcard_"):
-        data["ordinary"][0][fault.removeprefix("wildcard_")] = "*"
-    elif fault == "wrong_property":
-        data["ordinary"][0]["property"] = "S3.Bucket.PublicAccessBlockConfiguration"
-    elif fault == "wrong_rule":
-        data["ordinary"][0]["rule"] = "other.rule"
-    elif fault == "wrong_diagnostic":
-        data["human_confirmations"]["confirmations"][0]["exceptions"][0][
-            "diagnostic_id"
-        ] = "other"
-    elif fault == "public_access":
-        data["ordinary"][0] = dict(
-            id="current", service="s3", message="Public access restriction violation"
-        )
-    else:
-        review["diagnostic_decisions"][0]["target"][fault] = "other"
-    with pytest.raises(ValueError):
+    review["diagnostic_decisions"][0]["outcome"] = outcome
+    with pytest.raises(ValueError, match="invalid diagnostic outcome"):
         review_snapshot(data, review)
-    retained = json.loads(review_snapshot(data, review_for(data)).data)
-    assert retained["ordinary"] == data["ordinary"]
-
-
-@pytest.mark.parametrize(
-    "fault,field",
-    [
-        ("exception_text", "rule/diagnostic_id/condition"),
-        ("wildcard", "resource"),
-        ("missing_rule", "rule"),
-        ("empty_condition", "condition"),
-        ("missing_fact", "fact"),
-        ("old_related", "related_issues"),
-        ("old_version", "version 2"),
-    ],
-)
-def check_human_contract_refuses_unsupported_records(tmp_path, fault, field):
-    data = reviewed_artifact(tmp_path)
-    human = data["human_confirmations"]
-    confirmed = human["confirmations"][0]
-    if fault == "exception_text":
-        confirmed["exceptions"] = ["old unrestricted exception"]
-    elif fault == "wildcard":
-        confirmed["scope"]["resource"] = "*"
-    elif fault == "missing_rule":
-        confirmed["exceptions"][0]["rule"] = ""
-    elif fault == "missing_fact":
-        confirmed.pop("fact")
-    elif fault == "old_related":
-        confirmed["related_issues"] = []
-    elif fault == "old_version":
-        human["version"] = 1
-    else:
-        confirmed["exceptions"][0]["condition"] = ""
-    path = tmp_path / "issues/dev/123456789012/human-confirmations.yaml"
-    write(path, json.dumps(human))
-    before = path.read_bytes()
-    with pytest.raises(ValueError, match=field):
-        human_confirmations(tmp_path, "dev", "123456789012")
-    assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize(
@@ -1345,11 +1150,8 @@ def fail_replace(state, original, selected, after, source, destination):
 @pytest.mark.parametrize("after", [True, False])
 def check_atomic_rollback(tmp_path, selected, after):
     data = reviewed_artifact(tmp_path)
-    review = human_decision(data)
+    review = review_for(data)
     directory = tmp_path / "issues/dev/123456789012"
-    write(
-        directory / "human-confirmations.yaml", json.dumps(data["human_confirmations"])
-    )
     for name in ("issues.md", "iac-issues.md"):
         write(directory / name, "original-" + name)
     original = {path: path.read_bytes() for path in directory.iterdir()}
@@ -1376,7 +1178,6 @@ def check_atomic_rollback(tmp_path, selected, after):
         "context",
         "names",
         "judgments",
-        "confirmations",
         "diagnostics",
         "resolved",
         "old_version",
@@ -1402,7 +1203,7 @@ def check_review_rejects_incomplete_and_old_inputs(tmp_path, fault):
         review["scan_id"] = "b" * 32
     elif fault == "context":
         review["reviewed_naming_context_id"] = "wrong"
-    elif fault in {"names", "judgments", "confirmations"}:
+    elif fault in {"names", "judgments"}:
         review["reviewed_" + fault] = []
     elif fault == "diagnostics":
         review["diagnostic_decisions"] = []
@@ -1416,19 +1217,10 @@ def check_review_rejects_incomplete_and_old_inputs(tmp_path, fault):
         save_scan(tmp_path, data, review)
 
 
-def check_explicit_human_file_and_service_discovery(tmp_path):
-    with pytest.raises(ValueError, match="required before switching"):
-        human_confirmations(tmp_path, "dev", "123456789012")
-    data = snapshot_artifact(tmp_path)["human_confirmations"]
-    path = tmp_path / "issues/dev/123456789012/human-confirmations.yaml"
-    write(path, json.dumps(data))
-    assert human_confirmations(tmp_path, "dev", "123456789012") == data
+def check_service_discovery_without_reports(tmp_path):
     write(tmp_path / "model/dev/123456789012/s3.properties", "")
     write(tmp_path / "docs/designs/dev/123456789012/sqs.md", "")
     assert target_services(tmp_path, "dev", "123456789012") == ["s3", "sqs"]
-    write(path, "version: 2\nversion: 2\n")
-    with pytest.raises(ValueError, match="duplicate"):
-        human_confirmations(tmp_path, "dev", "123456789012")
 
 
 def check_reviewed_sources_are_not_reread(tmp_path):
@@ -1653,10 +1445,6 @@ def check_indexed_naming_matches_previous_complete_decision(
         ("suffix", "ee422c7489400f35a05705bf6b42b8de6a9d745f12048b7dcc681431b8b10b79"),
         ("facts", "afe9665742c2b44a499f9bc8cfdd6b071ef7cbf8eb4bebca1dbf0106bd30f69f"),
         (
-            "conflict",
-            "eab69341cbe30abc366eea2549b8f772f115b3717f6d24001bcff7815b24a47e",
-        ),
-        (
             "alternative_prefix",
             "62af0b7ad66cce516ea7cfc224efd96edbd360b384283dfef9d6638018b0ae50",
         ),
@@ -1673,19 +1461,8 @@ def check_indexed_naming_matches_previous_context_decision(
     data, name = decision_artifact(tmp_path, kind, prop, value)
     if scenario == "suffix":
         data["naming_context"]["target_context"]["suffix"] = "p4x8r2"
-    if scenario in ("facts", "conflict"):
-        data["human_confirmations"]["confirmations"] = [
-            dict(
-                id="human",
-                service="naming",
-                scope=dict(resource="001", property="Name"),
-                fact="environment=stg",
-                exceptions=[],
-                evidence="Synthetic confirmation",
-            )
-        ]
-        if scenario == "facts":
-            data["naming_context"]["target_context"]["environment"] = "stg"
+    if scenario == "facts":
+        data["naming_context"]["target_context"]["environment"] = "stg"
     if scenario == "alternative_prefix":
         data["naming_context"]["rules"]["EC2"] = [
             dict(
@@ -1730,8 +1507,7 @@ def check_environment_alias_naming(tmp_path):
     data["target"] = "cde"
     data["naming_context"]["target_context"].update(envAlias="prd", suffix="blue")
     stamp_naming_scan(data)
-    facts, conflicts = component_facts(data, name)
-    assert not conflicts
+    facts = confirmed_components(data, name)
     assert facts == dict(
         environment="prd", account_id="123456789012", target_alias="cde", suffix="blue"
     )
@@ -1744,21 +1520,7 @@ def check_environment_alias_naming(tmp_path):
     imported = dict(name, value="vpc-app-prod", resourceMode="IMPORT")
     assert naming_decision(data, imported)["status"] == "AUTO_PASS"
     assert imported["value"] == "vpc-app-prod"
-    data["human_confirmations"]["confirmations"] = [
-        dict(
-            service="naming",
-            scope=dict(resource="001", property="Name"),
-            fact="environment=prod",
-        )
-    ]
-    assert component_facts(data, name)[1] == {"environment"}
-    assert naming_decision(data, name)["status"] == "REVIEW_REQUIRED"
-    assert naming_decision(data, imported)["status"] == "AUTO_PASS"
-    assert (
-        naming_decision(data, dict(imported, value="vpc-app-stg"))["status"]
-        == "VIOLATION_CANDIDATE"
-    )
-    data["human_confirmations"]["confirmations"].clear()
+    assert "environment" not in confirmed_components(data, imported)
     data["environment"] = "prd"
     with pytest.raises(ValueError, match="target context"):
         review_names(data)
@@ -1971,7 +1733,6 @@ def check_mandatory_naming_decisions(tmp_path, kind, prop, value, status):
         "duplicate",
         "provider_unchecked",
         "value_unavailable",
-        "confirmed_conflict",
         "suffix",
         "fifo",
         "import",
@@ -2102,24 +1863,10 @@ def check_automatic_naming_integrity(tmp_path, fault):
         with pytest.raises(ValueError, match="duplicate naming"):
             review_names(data)
         return
-    if fault in {"provider_unchecked", "value_unavailable", "confirmed_conflict"}:
-        if fault == "confirmed_conflict":
-            data["human_confirmations"]["confirmations"] = [
-                dict(
-                    id="conflict",
-                    service="naming",
-                    fact="environment=stg",
-                    scope=dict(resource="001", property="Name"),
-                    exceptions=[],
-                    evidence="Human fact contradicts target",
-                )
-            ]
-        else:
-            name[
-                "provider_checked"
-                if fault == "provider_unchecked"
-                else "value_available"
-            ] = False
+    if fault in {"provider_unchecked", "value_unavailable"}:
+        name[
+            "provider_checked" if fault == "provider_unchecked" else "value_available"
+        ] = False
         name["decision"] = naming_decision(data, name)
         assert name["decision"]["status"] == "REVIEW_REQUIRED"
         assert review_names(data) == [name]

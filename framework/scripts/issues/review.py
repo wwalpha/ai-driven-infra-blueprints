@@ -1,4 +1,4 @@
-"""Current diagnostic decisions and independent Human facts; no inventory reads."""
+"""Review current diagnostics and target naming constraints."""
 
 import builtins
 import json
@@ -19,11 +19,8 @@ from model.validations.naming import (
     value_available,
 )
 from services.registry import REGISTRY
-from task_contract_core import safe_path
 from utils.project_targets import effective_environment
-from utils.yaml_format import yaml_read
 
-from .integrity import selected_scope
 from .records import identifier
 
 
@@ -37,7 +34,7 @@ class Snapshot:
 def required_text(item, key):
     value = item.get(key) if isinstance(item, dict) else None
     if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"review/confirmation needs {key}")
+        raise ValueError(f"review needs {key}")
     return value
 
 
@@ -59,90 +56,9 @@ def target_identity(record):
     )
 
 
-def matches_target(record, target, *, uncertain=False):
-    """Unknown identity may signal a conflict, but never authorizes exclusion."""
-    return all(
-        uncertain if actual is None or expected is None else actual == expected
-        for actual, expected in zip(
-            target_identity(record), target_identity(target), strict=True
-        )
-    )
-
-
-def required_identity(record, fields, label):
-    identity = dict(zip(TARGET_FIELDS, target_identity(record), strict=True))
-    for field in fields:
-        if identity[field] is None:
-            raise ValueError(f"{label} needs concrete {field}")
-
-
-def validate_confirmations(data, environment, directory):
-    if (
-        not isinstance(data, dict)
-        or set(data) != {"version", "environment", "target", "confirmations"}
-        or type(data["version"]) is not int
-        or data["version"] != 2
-        or data["environment"] != environment
-        or data["target"] != directory
-    ):
-        raise ValueError(
-            "Human confirmation file requires version 2, exact environment/target scope and confirmations"
-        )
-    items = data["confirmations"]
-    if not isinstance(items, list):
-        raise ValueError("confirmations must be a list")
-    seen = set()
-    for item in items:
-        fields = {"id", "service", "fact", "scope", "exceptions", "evidence"}
-        if not isinstance(item, dict):
-            raise ValueError("Human confirmation must be an object")
-        if set(item) != fields:
-            raise ValueError(
-                f"invalid Human confirmation fields: missing {sorted(fields - set(item))}; "
-                f"unexpected {sorted(set(item) - fields, key=str)}"
-            )
-        key = required_text(item, "id")
-        if key in seen:
-            raise ValueError("duplicate Human confirmation ID")
-        seen.add(key)
-        selected_scope(environment, directory, [required_text(item, "service")])
-        for field in ("fact", "evidence"):
-            required_text(item, field)
-        if not isinstance(item["scope"], dict) or set(item["scope"]) != {
-            "resource",
-            "property",
-        }:
-            raise ValueError("confirmation needs explicit resource/property scope")
-        required_identity(
-            item["scope"], ("resource", "property"), f"confirmation {key} scope"
-        )
-        if not isinstance(item["exceptions"], list):
-            raise ValueError(f"confirmation {key} exceptions must be a list")
-        for exception in item["exceptions"]:
-            if not isinstance(exception, dict) or set(exception) != {
-                "rule",
-                "diagnostic_id",
-                "condition",
-            }:
-                raise ValueError(
-                    f"confirmation {key} exception needs rule/diagnostic_id/condition"
-                )
-            required_identity(exception, ("rule",), f"confirmation {key} exception")
-            required_text(exception, "diagnostic_id")
-            required_text(exception, "condition")
-    return data
-
-
-def human_confirmations(root, environment, directory):
-    selected_scope(environment, directory, ["human-confirmations"])
-    path = safe_path(root, f"issues/{environment}/{directory}/human-confirmations.yaml")
-    if not path.is_file():
-        raise ValueError(
-            "human-confirmations.yaml is required before switching to snapshots; register Human facts explicitly (an empty confirmations list is permitted)"
-        )
-    return validate_confirmations(
-        yaml_read(path.read_text(encoding="utf-8")), environment, directory
-    )
+def matches_target(record, target):
+    identity = target_identity(record)
+    return None not in identity and identity == target_identity(target)
 
 
 def reviewed_ids(values, expected, channel):
@@ -230,7 +146,7 @@ def pattern_values(pattern, value, component=None, fixed=None):
     }
 
 
-def component_facts(artifact, name):
+def confirmed_components(artifact, name):
     target = artifact["naming_context"].get("target_context", {})
     values = {
         component: target[key]
@@ -242,7 +158,7 @@ def component_facts(artifact, name):
         )
         if isinstance(target.get(key), str) and target[key]
     }
-    # A naming override cannot confirm an imported name. Explicit Human facts still apply.
+    # A naming override cannot confirm an imported name.
     imported_override = (
         name.get("resourceMode") == RESOURCE_MODE_IMPORT and "envAlias" in target
     )
@@ -252,29 +168,7 @@ def component_facts(artifact, name):
         and target["environment"]
     ):
         values["environment"] = effective_environment(target)
-    conflicts = set()
-    for confirmation in artifact["human_confirmations"]["confirmations"]:
-        if confirmation["service"] != name["service"] or confirmation["scope"] != {
-            "resource": name["resource"],
-            "property": name["property"],
-        }:
-            continue
-        fact = re.fullmatch(
-            r"([a-z_]+)\s*=\s*([a-zA-Z0-9_.-]+)", confirmation["fact"].strip()
-        )
-        for component, value in [fact.groups()] if fact else []:
-            if component in conflicts:
-                continue
-            if component in values and values[component] != value:
-                values.pop(component)
-                conflicts.add(component)
-            else:
-                values[component] = value
-    return values, conflicts
-
-
-def confirmed_components(artifact, name):
-    return component_facts(artifact, name)[0]
+    return values
 
 
 def pattern_prefix_applies(pattern, value):
@@ -451,10 +345,8 @@ def naming_decision(artifact, name, rule_index=None):
             )
         elif name.get("provider_checked") is not True:
             pending.append("Provider constraints have not been checked")
-    confirmed, conflicts = component_facts(artifact, name)
+    confirmed = confirmed_components(artifact, name)
     patterns = applicable_patterns(artifact, name, rule_index)
-    if any("{{" + key + "}}" in pattern for key in conflicts for pattern in patterns):
-        pending.append("Conflicting confirmed component values require review")
     if any(value is None for value in name.get("conditions", {}).values()) and (
         name.get("resourceMode", RESOURCE_MODE_CREATE) == RESOURCE_MODE_CREATE
         or name["resourceType"] in FIFO_PROPERTIES
@@ -671,13 +563,12 @@ def assigned_diagnostics(
 def validate_diagnostic_decisions(
     ordinary: list[dict[str, Any]],
     decisions: list[dict[str, Any]],
-    confirmations: dict[str, dict[str, Any]],
     services: list[str],
-) -> tuple[set[str], list[dict[str, Any]]]:
+) -> None:
     if not isinstance(decisions, list):
         raise ValueError("diagnostic_decisions must be a list")
     by_id = diagnostic_index(ordinary, services)
-    seen, excluded, conflicts = set(), set(), []
+    seen = set()
     for decision in decisions:
         if not isinstance(decision, dict):
             raise ValueError("invalid diagnostic decision")
@@ -687,70 +578,12 @@ def validate_diagnostic_decisions(
         seen.add(key)
         outcome = decision.get("outcome")
         required_text(decision, "reason")
-        if outcome not in {"issue", "excluded", "conflict"}:
+        if outcome != "issue":
             raise ValueError("invalid diagnostic outcome")
-        if outcome == "issue":
-            if set(decision) != {"id", "outcome", "reason"}:
-                raise ValueError("invalid Issue decision fields")
-            continue
-        if set(decision) != {
-            "id",
-            "outcome",
-            "reason",
-            "confirmation_id",
-            "target",
-            "evidence",
-        }:
-            raise ValueError(
-                "Human exclusion/conflict needs confirmation, target and evidence"
-            )
-        confirmation = confirmations.get(decision["confirmation_id"])
-        diagnostic = by_id[key]
-        if confirmation is None or confirmation["service"] != diagnostic["service"]:
-            raise ValueError("Human confirmation does not cover diagnostic service")
-        target = decision["target"]
-        if not isinstance(target, dict) or set(target) != {"resource", "property"}:
-            raise ValueError("decision requires resource/property target")
-        for field in ("resource", "property"):
-            required_text(target, field)
-        required_text(decision, "evidence")
-        expected = dict(
-            service=confirmation["service"],
-            **confirmation["scope"],
-            rule=diagnostic.get("rule"),
-        )
-        if target != confirmation["scope"] or not matches_target(
-            diagnostic, expected, uncertain=outcome == "conflict"
-        ):
-            raise ValueError("Human confirmation does not cover diagnostic target/rule")
-        if outcome == "excluded":
-            if not any(
-                exception["rule"] == diagnostic["rule"]
-                and exception["diagnostic_id"] == key
-                for exception in confirmation["exceptions"]
-            ):
-                raise ValueError(
-                    "exclusion requires a Human exception for this rule/diagnostic_id/condition"
-                )
-            excluded.add(key)
-        else:
-            conflicts.append(
-                dict(
-                    code="human.confirmation_conflict",
-                    service=diagnostic["service"],
-                    diagnostic_id=key,
-                    confirmation_id=confirmation["id"],
-                    message=decision["reason"],
-                    evidence=decision["evidence"],
-                    **{
-                        field: diagnostic.get(field)
-                        for field in ("resource", "property", "rule")
-                    },
-                )
-            )
+        if set(decision) != {"id", "outcome", "reason"}:
+            raise ValueError("invalid Issue decision fields")
     if seen != by_id.keys():
         raise ValueError("all current diagnostics require review")
-    return excluded, conflicts
 
 
 def matches_source(source, expected):
@@ -936,7 +769,6 @@ def validate_review(
         "reviewed_naming_context_id",
         "reviewed_names",
         "reviewed_judgments",
-        "reviewed_confirmations",
         "diagnostic_assignments",
         "diagnostic_decisions",
         "issues",
@@ -950,12 +782,6 @@ def validate_review(
     ):
         raise ValueError("review scan_id/naming_context_id mismatch")
     services = artifact["services"]
-    validate_confirmations(
-        artifact["human_confirmations"], artifact["environment"], artifact["target"]
-    )
-    confirmations = {
-        item["id"]: item for item in artifact["human_confirmations"]["confirmations"]
-    }
     rule_index = rule_index or NamingRuleIndex(artifact["naming_context"])
     reviewed_ids(
         review["reviewed_names"],
@@ -969,13 +795,10 @@ def validate_review(
         [item["id"] for item in artifact["judgments"]],
         "judgment",
     )
-    reviewed_ids(review["reviewed_confirmations"], confirmations, "Human confirmation")
     ordinary, unresolved = assigned_diagnostics(
         artifact, review["diagnostic_assignments"]
     )
-    excluded, conflicts = validate_diagnostic_decisions(
-        ordinary, review["diagnostic_decisions"], confirmations, services
-    )
+    validate_diagnostic_decisions(ordinary, review["diagnostic_decisions"], services)
     additions = review_additions(
         dict(artifact, ordinary=ordinary), review["issues"], rule_index
     )
@@ -999,13 +822,13 @@ def validate_review(
     )
     if stamp.utcoffset() is None:
         raise ValueError("Scan execution time requires an explicit timezone")
-    return ordinary, unresolved, excluded, conflicts, additions
+    return ordinary, unresolved, additions
 
 
 def build_snapshot(
     artifact: dict[str, Any], review: dict[str, Any], validated
 ) -> Snapshot:
-    ordinary, unresolved, excluded, conflicts, additions = validated
+    ordinary, unresolved, additions = validated
     unverified = review["unverified"]
     data = deepcopy(artifact)
     data["reviewed"] = True
@@ -1033,10 +856,7 @@ def build_snapshot(
         for failure in data["processing_errors"]:
             if failure.get("diagnostic_id") == item["diagnostic_id"]:
                 failure.update(deepcopy(item))
-    data["ordinary"] = [
-        item for item in ordinary if item["id"] not in excluded
-    ] + additions
-    data["unverified"].extend(conflicts)
+    data["ordinary"] = ordinary + additions
     data["unverified"].extend(
         dict(code="service.not_run", **result)
         for result in data["service_results"]

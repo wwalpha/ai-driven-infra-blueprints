@@ -48,62 +48,6 @@ Snapshot/Review and atomic publication guards remain mandatory at save time.
 It does not inspect Git changes or watch inputs.
 Framework maintenance uses its independent governance/worktree workflow.
 
-## Independent Human confirmations
-
-Before switching a target, the Human must explicitly register required confirmed
-facts in `issues/<environment>/<target>/human-confirmations.yaml`. This file is
-required even when the list is empty. There is no automatic Markdown migration,
-extraction or fallback. Never infer Human facts from naming strings or LLM guesses.
-Use the common strict YAML reader; JSON syntax is also valid YAML.
-
-```yaml
-version: 2
-environment: dev
-target: cde
-confirmations:
-  - id: human-name-1
-    service: s3
-    fact: Human confirmed the existing bucket name
-    scope:
-      resource: '001'
-      property: S3.Bucket.BucketName
-    exceptions:
-      - rule: design.service
-        diagnostic_id: current-diagnostic-id
-        condition: Existing name is allowed for this Resource and Property
-    evidence: Explicit Human instruction and its context
-```
-
-Every listed field is mandatory; an empty exceptions list is permitted.
-IDs are unique, service/environment/target are explicit, scope contains resource and
-property as concrete exact identities; `*`, missing and blank identities are rejected.
-Each exception has exactly `rule`, `diagnostic_id` and nonempty `condition`: the
-Human explicitly permits that condition for that existing diagnostic ID and Rule/Check.
-Evidence is nonempty. Unknown fields, duplicate YAML keys and wrong target/version
-fail closed. The file contains confirmed facts, scope, exceptions and evidence only;
-it never stores Issue history, generated runtime values or a report cache.
-Only schema v2 is supported. Report missing or invalid fields and refuse unsupported
-data without fallback, automatic migration or deletion of existing Human facts.
-Any necessary data switch requires a separate explicitly authorized Task.
-
-Read all confirmations at Scan and review them against current diagnostics. An
-exception excludes only a diagnostic whose structured service/resource/property and
-Rule/Check match, whose existing ID matches that exception's `diagnostic_id`, and
-whose condition was explicitly allowed by the Human. Current reason/evidence must
-be nonempty but cannot override identity mismatch or supply missing diagnostic fields.
-Identity comparison uses exact existing values, with no guessed aliases or wildcard
-expansion. Environment/target come from the validated Scan/Human file. A fact without
-an applicable exception cannot suppress a diagnostic. Keep diagnostics with unknown
-identities as Issues (or explicitly report a conflict/unverified scope).
-Contradiction keeps the diagnostic and records a Human conflict as unverified;
-never silently call it resolved. Do not modify or delete a confirmed fact without
-Human authorization. New facts require actual Human confirmation and an explicitly
-authorized Task file change, not a Review suggestion.
-
-The issues skill reads Human confirmations only. It never rewrites the Human file,
-records Issue history, removes related records or writes Review results back to it.
-Human fact creation/edit/deletion requires a separately Human-authorized independent
-Task with ordinary Task permissions. This workflow adds no Human-file editing API.
 Current structured reference diagnostics retain their existing code as Rule, fixed
 Resource number from `modelKey` and formal Property only when the Model position
 belongs to the diagnosed owner. Cross-Model positions and missing fields stay unknown.
@@ -127,7 +71,7 @@ Python-proven owners are not submitted for LLM reassignment. cfn-lint retains it
 resource-path/Stack-origin ownership proof. Keep ownership evidence and diagnostic IDs
 across channels. cause_kind is excluded from Diagnostic.identity; established structured
 IDs stay stable. Former string diagnostics gain structured source/check context and new
-IDs; old Human exceptions cannot match them by message, guessed Rule or missing identity.
+IDs.
 
 ## Commands and complete Review
 

@@ -1,6 +1,6 @@
 ---
 name: issue-fix
-description: Investigate existing issues.md for a specified AWS Blueprint environment/target and delegate confirmed Model corrections, Human facts and generated-view synchronization to existing workflows. Excludes Framework/IaC repair and Model/IaC differences.
+description: Investigate existing issues.md for a specified AWS Blueprint environment/target and delegate confirmed Model corrections and generated-view synchronization to existing workflows. Excludes Framework/IaC repair and Model/IaC differences.
 ---
 
 # Issue の調査と修正委譲
@@ -16,7 +16,7 @@ Model 更新時は **Change Validation のみ**実行する。Full Validation �
 - 入力は `issues/<environment>/<target-directory>/issues.md`。存在しなければ報告して停止し、新規生成しない。`iac-issues.md` は読み込まない。
 - ordinary `issues.md` は全 Issue と正式 ID を Service H3 見出し配下に掲載する。IaC の最大20件という表示制限は ordinary Issue には適用しない。
 - 現在の Service 見出しと、既存 `issues/reports.py` が生成する正式な Issue ID を照合する。ID が存在しない、または一致しない場合は対象を確定できないと報告し、Service・項目位置・文章から推測して対応付けない。Issue ID を Resource の固定 ID や diagnostic_id と同一視しない。
-- Issue 一覧の読み取りだけなら契約不要。Skill 呼び出しだけで未確定の修正値、例外、識別子変更や次 Task を承認されたとは扱わない。
+- Issue 一覧の読み取りだけなら契約不要。Skill 呼び出しだけで未確定の修正値、識別子変更や次 Task を承認されたとは扱わない。
 
 ## 読み込む規約
 
@@ -33,7 +33,6 @@ Phase 1 の分類に必要なコードだけを読む。Framework 起因の疑�
 | 経路 | 追加読込 |
 | --- | --- |
 | Human 判断待ち | Phase 2 の判断・選択肢と [Diagnostic cause and ownership](../../../framework/rules/issues-investigation.md#diagnostic-cause-and-ownership) |
-| Human 確定情報保存 | [Human confirmations](../../../framework/rules/issues-investigation.md#independent-human-confirmations)、既存 strict YAML reader の保存・検証、[Other task completion](../../../framework/rules/loop-engineering.md#other-task-completion) |
 | View-only | [Properties-first generation](../../../framework/rules/model-information.md#properties-first-updates-and-display-generation)、[Model helper API](../../../framework/docs/model-helper-integration.md)、[sync_runtime.py](../../../framework/scripts/sync_runtime.py) の `compare_generation` と Task 依存・副作用・実行コンテキスト、[sync-model.py](../../../framework/scripts/sync-model.py) の引数・保存ガード、[task_contract_core.py](../../../framework/scripts/task_contract_core.py) の Task 選択・scope、[Other task completion](../../../framework/rules/loop-engineering.md#other-task-completion) |
 | Model 修正 | [update](../update/SKILL.md) の Ordinary Model correction と [Change Validation](../../../framework/rules/loop-engineering.md#change-validation-and-full-model-validation) |
 | 明示的な参照限定操作 | [model-retarget](../model-retarget/SKILL.md) と [Standalone reference contract](../../../framework/rules/task-contract.md#standalone-model-reference-retarget) |
@@ -73,13 +72,9 @@ Human 判断が必要な場合は、次を含む選択肢を提示する。同�
 - 修正候補それぞれの変更後の値・参照先、副作用と影響 Consumer/ファイル。
 - 「保留（変更しない）」の選択肢。
 
-回答がない、曖昧、または候補を確定できない場合は保留する。承認済み内容に追加の推測を混ぜず、承認済み範囲の同じ操作への再承認は求めない。設定値の確定と例外による診断除外は別の判断として確認する。
+回答がない、曖昧、または候補を確定できない場合は保留する。承認済み内容に追加の推測を混ぜず、承認済み範囲の同じ操作への再承認は求めない。設定値の確定だけで診断を除外しない。
 
-**A. Model 設定値が確定した場合:** exact Resource/Property と変更前後・影響を明示して `update` の Ordinary Model correction に渡す。必ず Model-only の `design` / Workflow `update`、AWS API execution と deploy/apply は `forbidden`。Infrastructure 分岐へ進まない。
-
-**B. Human 確定事実・例外の保存を依頼された場合:** 独立して承認された `migration` Task だけで `issues/<environment>/<target-directory>/human-confirmations.yaml` を変更する。Model 修正 Task に混ぜない。schema v2 の version/environment/target/confirmations と、各 confirmation の id/service/fact/scope.resource/scope.property/exceptions/evidence を使う。例外の rule/diagnostic_id/condition は現在の構造化診断と正確に一致させる。既存の確定事実を保持し、変更・削除も明示承認範囲に限る。未承認の例外、wildcard、推測の identity、Issue 履歴・実行結果・生成 runtime 値を保存しない。既存 strict YAML reader で検証し、欠落・不正版を自動移行しない。
-
-確定事実だけで診断が除外されたとは扱わない。構造化 identity/Rule/diagnostic_id/condition が一致しない例外や矛盾は未解決のまま示す。CodeBuild PLAINTEXT の Resource リンク禁止など確定的な仕様違反を任意の Human 例外で無効にしない。
+**Model 設定値が確定した場合:** exact Resource/Property と変更前後・影響を明示して `update` の Ordinary Model correction に渡す。必ず Model-only の `design` / Workflow `update`、AWS API execution と deploy/apply は `forbidden`。Infrastructure 分岐へ進まない。
 
 ## Phase 3: Model 修正を委譲する
 
@@ -111,7 +106,7 @@ View-only 契約・生成・保存が拒否されたら、その理由と未対�
 
 ## Phase 5: Task と worktree の境界
 
-- Model 修正は `update`、条件を満たす参照限定修正はその親から `model-retarget`、Human ファイル変更と View-only 同期はそれぞれ独立した承認済み `migration`。Task type/Goal が異なる作業を混ぜない。
+- Model 修正は `update`、条件を満たす参照限定修正はその親から `model-retarget`、View-only 同期は独立した承認済み `migration`。Task type/Goal が異なる作業を混ぜない。
 - 各変更 Task は管理 Worktree を必須とし、[Create and execute](../worktree/SKILL.md#create-and-execute) と [Run Python in the Worktree](../worktree/SKILL.md#run-python-in-the-worktree) に従う。自契約、実際の入口/parts、生成物、必要な変更 Consumer の exact paths を Modified files/Allowed paths に登録し、影響 Consumer を Validation scope に含める。読み取りだけの producer を書き込み対象にしない。
 - 同一責務・同一スコープで一括対応できる Issue はまとめる。Resource ごとに不必要な Task/worktree/commit を作らない。
 - Human が具体的な変更内容を明示承認した複数 Task・Phase は、[Validation policy の Task transition](../../../framework/rules/loop-engineering.md#validation-policy) に従って順次実行できる。各 Task は別の契約と Worktree を使い、[Complete and integrate](../worktree/SKILL.md#complete-and-integrate) と前 Task の完了条件を全て満たしてから次の承認済み Task へ進む。失敗・未完了のまま次 Task へ進まず、既存の停止・明示再開・Retry 制御を維持する。前 Task で同期が完了するなど後続 Task が不要になった場合は重複実行せず、その結果を報告する。
@@ -128,19 +123,18 @@ View-only 契約・生成・保存が拒否されたら、その理由と未対�
 
 ## 結果報告
 
-対象 Issue 単位で重複しない最終分類を集計する。集約 Issue の対象数と診断数は必要に応じて別記する。Human 確定と修正の両方を行った Issue は「Human 確定・反映済み」に一度だけ計上し、保存だけで原因解消未確認なら修正済みには含めない。
+対象 Issue 単位で重複しない最終分類を集計する。集約 Issue の対象数と診断数は必要に応じて別記する。
 
 | 分類 | 件数 |
 | --- | --- |
 | 修正済み | N |
-| Human 確定・反映済み | N |
 | Human 判断保留 | N |
 | Framework 起因の疑い | N |
 | 未解決・修正不可 | N |
 | 対象外 | N |
 | 検証失敗 | N |
 
-修正済み項目は Issue / Service / Resource / Property / 変更前後・変更内容 / 使用 Skill を示す。Human ファイル保存のみの結果、source/View/検証/統合の実施状態、Framework 疑いの根拠、未実施範囲・残存リスクと必要な次の Human 判断もチャットで報告する。恒久的な実行履歴や独自 sidecar は作らない。
+修正済み項目は Issue / Service / Resource / Property / 変更前後・変更内容 / 使用 Skill を示す。source/View/検証/統合の実施状態、Framework 疑いの根拠、未実施範囲・残存リスクと必要な次の Human 判断もチャットで報告する。恒久的な実行履歴や独自 sidecar は作らない。
 
 ## 禁止事項
 
