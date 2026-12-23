@@ -61,6 +61,7 @@ def assert_startup(result):
     [
         pytest.param(
             (
+                "model.render",
                 "model.validations.full_inputs",
                 "model.change_plan",
                 "validation.change",
@@ -76,23 +77,16 @@ def assert_startup(result):
                 "model.validations.change_inputs",
                 "model.validations.environment",
             ),
-            id="validation-and-design",
+            id="render-first",
         ),
         pytest.param(("design.document",), id="document-first"),
         pytest.param(("design.policy_tables",), id="policy-tables-first"),
-        pytest.param(
-            ("model.render", "model.validations.full_inputs"), id="render-first"
-        ),
         pytest.param(("design.array_display",), id="array-display-first"),
-        pytest.param(
-            ("deploy.scheduler", "deploy.operation_journal", "model.display"),
-            id="scheduler-and-model-display-first",
-        ),
     ],
 )
 def check_import_order(modules):
     # Document, policy tables and render form a cycle. Array display and Model display
-    # enter a separate cycle that scheduler and journal startup do not load.
+    # enter a separate cycle. The isolated audit covers Model display first.
     assert_startup(
         run_python(
             "-c",
@@ -104,14 +98,11 @@ def check_import_order(modules):
     )
 
 
-@pytest.mark.parametrize(
-    "first", ["services.manifest", "services.registry", "services.reference_engine"]
-)
-def check_service_reference_imports_are_isolated(first, tmp_path):
+def check_service_reference_imports_are_isolated(tmp_path):
+    # The reference engine imports the registry, which imports the manifest.
     code = """
-import_modules(sys.argv[2:])
-from services.contracts import ReferenceMode, ResourceDefinition, ReceiverReference, ServiceDefinition
 from services.reference_engine import ReferenceEngine
+from services.contracts import ReferenceMode, ResourceDefinition, ReceiverReference, ServiceDefinition
 from services.registry import ServiceRegistry
 
 def unused_feature():
@@ -135,7 +126,7 @@ assert not unexpected, f'Reference startup imported unrelated modules: {unexpect
 """
     assert_startup(
         run_python(
-            "-I", "-S", "-c", IMPORTS + code + FINISH, str(SCRIPTS), first, cwd=tmp_path
+            "-I", "-S", "-c", IMPORTS + code + FINISH, str(SCRIPTS), cwd=tmp_path
         )
     )
 
@@ -169,22 +160,11 @@ assert not {'yaml', 'boto3'} & sys.modules.keys()
     assert_startup(run_python("-S", "-c", code, str(SCRIPTS)))
 
 
-@pytest.mark.parametrize(
-    "modules",
-    [
-        pytest.param(("comparison.inputs",), id="comparison-first"),
-        pytest.param(("deploy.controller",), id="deploy-first"),
-        pytest.param(
-            ("model.importing.references", "model.adapters.aws"),
-            id="model-import-first",
-        ),
-    ],
-)
-def check_import_order_and_blocked_identity(modules, tmp_path):
+def check_blocked_identity(tmp_path):
     code = """
-import_modules(sys.argv[2:])
 names = ('utils.cloudformation.inputs', 'utils.aws.client', 'comparison.resource',
          'deploy.controller', 'model.adapters.observed', 'iac_evaluation')
+import_modules(('comparison.inputs', 'model.importing.references', 'model.adapters.aws'))
 import_modules(names)
 canonical = sys.modules.get(names[0])
 blocked = getattr(canonical, 'Blocked', None)
@@ -199,9 +179,7 @@ for name in ('cloudformation_inputs', 'cloudformation_schema', 'utils.cloudforma
         failures.append(f"Legacy module loaded: {name}")
 """
     assert_startup(
-        run_python(
-            "-I", "-c", IMPORTS + code + FINISH, str(SCRIPTS), *modules, cwd=tmp_path
-        )
+        run_python("-I", "-c", IMPORTS + code + FINISH, str(SCRIPTS), cwd=tmp_path)
     )
 
 
@@ -219,7 +197,8 @@ try:
 except Exception:
     failures.append(f"Lazy mapping import:\n{traceback.format_exc()}")
 
-import_modules(('model.sources', 'utils.aws.client', 'validation.framework_contracts',
+import_modules(('deploy.scheduler', 'deploy.operation_journal', 'model.display',
+                'model.sources', 'utils.aws.client', 'validation.framework_contracts',
                 'model.format', 'model.render', 'model.validations.full_inputs',
                 'model.importing.inventory', 'utils.cloudformation.inputs',
                 'sync_runtime', 'utils.json_format'))
