@@ -20,7 +20,11 @@ from utils.iac_values import (
 )
 from utils.json_format import policy_json as strict_json
 
-from .deferral import DesiredPendingDeployExcluded, ImportReferenceDeferred
+from .deferral import (
+    AwaitingParameter,
+    DesiredPendingDeployExcluded,
+    ImportReferenceDeferred,
+)
 
 _CALLBACK_DEFAULT = object()
 
@@ -203,6 +207,23 @@ def _callback__desired_value_references_86(
                 # Model links in unused mappings after validating the whole expression.
                 if len(warnings) == before and any(unverified(expression)):
                     return Expression("Unverified", [expression])
+                if len(warnings) == before and "Fn::If" in expression:
+                    # The evaluator returns the selected symbol itself. Discard only
+                    # direct IMPORT operands it proved inactive, never other failures.
+                    for index, branch in enumerate(expression["Fn::If"][1:], 1):
+                        if not hasattr(branch, "import_wait"):
+                            continue
+                        model_key, wait = branch.import_wait
+                        if projected is not branch:
+                            failures[:] = [
+                                entry for entry in failures if entry[2] is not wait
+                            ]
+                        elif wait.iac_cause["phase"] == "awaiting_handoff":
+                            wait.model_key = model_key
+                            wait.pointer = pointer + "/Fn::If/" + str(index)
+                            projected = AwaitingParameter("Unverified", [], wait=wait)
+                    if isinstance(projected, AwaitingParameter):
+                        return projected
                 if len(warnings) == before and any(
                     isinstance(error, ImportReferenceDeferred)
                     and (location == pointer or location.startswith(pointer + "/"))

@@ -11,6 +11,16 @@ from utils.iac_values import ResourceReference
 from .references import REFERENCES, row_contexts
 
 
+def network_identifier_format(value, resources, *, project_arn=None):
+    """Classify the physical ID independently of the receiving property or Stack."""
+    if not isinstance(value, str):
+        return None
+    match = re.fullmatch(r"(vpc|subnet|rtb)-(?:[a-fA-F0-9]{8}|[a-fA-F0-9]{17})", value)
+    if not match:
+        return "invalid"
+    return {"vpc": "VpcId", "subnet": "SubnetId", "rtb": "RouteTableId"}[match[1]]
+
+
 def ref_attribute(vpc, document, parameters, pseudo, resource_type, evaluate):
     condition_inputs = {
         key: value
@@ -526,7 +536,9 @@ RULES = {
         """,
     ),
     "EC2.RouteTable": properties(
-        resource=ResourceContract(name_tag=True),
+        resource=ResourceContract(
+            name_tag=True, identifier_format=network_identifier_format
+        ),
         objects="""
             Tags[]
         """,
@@ -614,7 +626,9 @@ RULES = {
         """,
     ),
     "EC2.Subnet": properties(
-        resource=ResourceContract(name_tag=True),
+        resource=ResourceContract(
+            name_tag=True, identifier_format=network_identifier_format
+        ),
         objects="""
             BlockPublicAccessStates
             PrivateDnsNameOptionsOnLaunch
@@ -737,7 +751,9 @@ RULES = {
         """,
     ),
     "EC2.VPC": properties(
-        resource=ResourceContract(name_tag=True),
+        resource=ResourceContract(
+            name_tag=True, identifier_format=network_identifier_format
+        ),
         objects="""
             Tags[]
         """,

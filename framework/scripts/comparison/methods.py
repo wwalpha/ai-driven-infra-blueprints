@@ -296,6 +296,7 @@ def _decision(state, whole, left, right, path, lp=None, rp=None):
             else state.reference(left, right, path)
         )
         state.diagnostics.extend(outcome.diagnostics)
+        state.candidate_failures.extend(getattr(outcome, "failures", ()))
         if lp is not None and rp is not None:
             for diagnostic in outcome.diagnostics:
                 if (

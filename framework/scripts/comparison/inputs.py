@@ -32,6 +32,7 @@ from contracts.target import (
 from design.catalog import DesignSchemaCatalog
 from design.layout import resource_mode
 from design.policy_tables import literal
+from iac_evaluation import ParameterValue
 from model.adapters.observed import mapped_resource, resource_index
 from model.core import ReferenceResolutionError, stack_model
 from model.files import load_model
@@ -65,7 +66,7 @@ from . import (
     references,
     values,
 )
-from .deferral import defer_import_reference
+from .deferral import AwaitingParameter, defer_import_reference
 from .result import redacted
 
 
@@ -546,7 +547,9 @@ class Inputs:
         self.symbols[cachekey] = result
         return result
 
-    def export_candidate(self, stack, name, *, allow_same_stack=False):
+    def export_candidate(
+        self, stack, name, *, allow_same_stack=False, include_output=False
+    ):
         scope = tuple(
             context_value(self.stack_inputs[stack][2], group)
             for group in ("partition", "account", "region")
@@ -563,7 +566,7 @@ class Inputs:
                 except (Blocked, ValueError, KeyError, TypeError, OSError) as error:
                     self.export_failures.append(error)
                     continue
-                for output in document.get("Outputs", {}).values():
+                for output_key, output in document.get("Outputs", {}).items():
                     try:
                         if "Export" not in output or not condition_active(
                             document, parameters, pseudo, output
@@ -581,7 +584,7 @@ class Inputs:
                         if not isinstance(export, str):
                             raise Blocked("Export name is not a local string")
                         self.exports.setdefault((*producer_scope, export), []).append(
-                            (unit["name"], output.get("Value"))
+                            (unit["name"], output.get("Value"), output_key)
                         )
                     except (Blocked, ValueError, KeyError, TypeError, OSError) as error:
                         self.export_failures.append(error)
@@ -621,7 +624,7 @@ class Inputs:
                 "matches": len(candidates),
             }
             raise blocked
-        return scope, *candidates[0]
+        return scope, *(candidates[0] if include_output else candidates[0][:2])
 
     def import_value(self, stack, argument, seen):
         name = self.evaluate(stack, argument, seen | {("export-name",)})
@@ -630,7 +633,9 @@ class Inputs:
         token = ("import", stack, name)
         if token in seen:
             raise Blocked(f"cyclic ImportValue: {name}")
-        scope, producer, value = self.export_candidate(stack, name)
+        scope, producer, value, output = self.export_candidate(
+            stack, name, include_output=True
+        )
         try:
             deferred = None
             try:
@@ -648,6 +653,16 @@ class Inputs:
                     (seen - {("comparison-select",)})
                     | {token, ("expression-identity",)},
                 )
+            if isinstance(result, ParameterValue):
+                origin = {
+                    "export_name": name,
+                    "export_stack": producer,
+                    "output": output,
+                }
+                origins = reference_evidence.export_origins(
+                    result, self.export_provenance
+                )
+                self.export_provenance[id(result)] = (result, [origin, *origins])
             if isinstance(result, (ResourceReference, Expression)):
                 # Keep provenance on this import occurrence without mutating cached symbols.
                 origins = reference_evidence.export_origins(
@@ -695,13 +710,17 @@ class Inputs:
         producer, key = values["StackName"], values["OutputName"]
         units = [unit for _, unit in self.templates() if unit["name"] == producer]
         if len(units) != 1 or producer == stack:
-            raise Blocked("GetStackOutput requires one distinct declared producer stack")
+            raise Blocked(
+                "GetStackOutput requires one distinct declared producer stack"
+            )
         token = ("stack-output", producer, key)
         if token in seen:
             raise Blocked("cyclic GetStackOutput")
         _, (document, parameters, pseudo) = self.stack(units[0])
         if document.get("Transform"):
-            raise Blocked("GetStackOutput producer Transform requires external evaluation")
+            raise Blocked(
+                "GetStackOutput producer Transform requires external evaluation"
+            )
         outputs = document.get("Outputs")
         output = outputs.get(key) if isinstance(outputs, dict) else None
         if (
@@ -710,7 +729,10 @@ class Inputs:
             or not condition_active(document, parameters, pseudo, output)
         ):
             raise Blocked("GetStackOutput producer Output is missing or inactive")
-        return self.evaluate(producer, output["Value"], seen | {token})
+        # This lookup has no Export/ImportValue proof.
+        return self.evaluate(
+            producer, output["Value"], (seen - {("parameter-origin",)}) | {token}
+        )
 
     def reference_literal(
         self, value, *, recorded=None, seen=frozenset(), symbolic_arn=False
@@ -991,13 +1013,14 @@ class Inputs:
     def evaluate(self, stack, value, seen=frozenset()):
         return self.evaluator().evaluate(stack, value, seen)
 
-    def evaluate_for_comparison(self, stack, value):
+    def evaluate_for_comparison(self, stack, value, *, handoff=False):
         if not self.local_comparison:
             return self.evaluate(stack, value)
         return self.evaluate(
             stack,
             value,
-            frozenset({("comparison-select",), ("comparison-unresolved",)}),
+            frozenset({("comparison-select",), ("comparison-unresolved",)})
+            | ({("parameter-origin",)} if handoff else set()),
         )
 
     def evaluate_model(self, stack, value):
@@ -1055,7 +1078,90 @@ class Inputs:
             detail["direct"] = self.redacted(direct)
         return detail
 
+    def parameter_decision(self, pending, actual, kind, path):
+        wait = pending.wait
+        producer = wait.iac_cause["producer"]
+        if isinstance(actual, Expression) and actual.operation == "Unverified":
+            # The evaluator owns the underlying unsupported expression or failure.
+            return references.ReferenceDecision(None)
+        reason = "active property has no declared Parameter Ref or unique Export of a Parameter Ref"
+        if isinstance(actual, ParameterValue):
+            document, _, _ = self.stack_inputs[actual.stack]
+            declaration = document["Parameters"][actual.key]
+            parameter_type = declaration["Type"].removeprefix("List<").removesuffix(">")
+            producer_kind = producer["resourceType"]
+            typed_id = self.catalog.cloudformation_type(producer_kind) + "::Id"
+            accepts_id = (
+                REFERENCES.ref_attribute(producer_kind) == producer["attribute"]
+            )
+            reason = f"Parameter {actual.key} in {actual.stack} does not prove identifier format"
+            if (
+                (
+                    parameter_type in {"String", "CommaDelimitedList"}
+                    or (parameter_type == typed_id and accepts_id)
+                )
+                and actual
+                and "{{resolve:" not in actual
+                and "${" not in actual
+            ):
+                origins = reference_evidence.export_origins(
+                    actual, self.export_provenance
+                )
+                classify = REGISTRY.comparison_contract(producer_kind).identifier_format
+                form = (
+                    classify(actual, self.resources)
+                    if classify and accepts_id
+                    else None
+                )
+                equal = wait.observed == actual
+                detail = self.reference_diagnostic(
+                    {
+                        "producer": producer["service"] + "/" + producer["resource"],
+                        "attribute": producer["attribute"],
+                    }
+                    if equal
+                    else wait.observed,
+                    {"Ref": actual.key} if equal else str(actual),
+                    kind,
+                    path,
+                    "validated IMPORT identifier compared with active Parameter Ref",
+                )
+                detail.update(
+                    producer=producer,
+                    format={
+                        "model": "allowed",
+                        "iac": "allowed"
+                        if equal or form == producer["attribute"]
+                        else "unproven",
+                    },
+                    model_key=wait.model_key,
+                    pointer=wait.pointer,
+                    parameter=actual.key,
+                    parameter_stack=actual.stack,
+                    exports=origins,
+                    current_aws_verified=False,
+                    evidence_type="parameter_ref",
+                    local_comparison="matched" if equal else "difference",
+                )
+
+                return references.ReferenceDecision(
+                    equal, (self.redacted(detail, path),)
+                )
+        wait = wait.with_reason(reason)
+        return references.ReferenceDecision(
+            None, failures=((path, wait.pointer, wait),)
+        )
+
     def reference_decision(self, left, right, kind, path, *, context=None):
+        if self.local_comparison:
+            if isinstance(left, AwaitingParameter):
+                return self.parameter_decision(left, right, kind, path)
+            if isinstance(right, AwaitingParameter):
+                return self.parameter_decision(right, left, kind, path)
+            if isinstance(right, ParameterValue) and type(left) is str:
+                return references.ReferenceDecision(left == right)
+            if isinstance(left, ParameterValue) and type(right) is str:
+                return references.ReferenceDecision(left == right)
         selected = None
         if self.local_comparison:
             selected = REGISTRY.comparison_property_rule(kind, path).selected_decision

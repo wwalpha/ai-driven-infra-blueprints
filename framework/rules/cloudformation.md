@@ -89,6 +89,8 @@ Before selecting additional rules, inspect relevant Model Resources, Stack place
 
 ## Cross-stack references
 
+- [Local Issues comparison](issues-investigation.md#existing-import-parameter-handoffs) can prove an existing IMPORT handoff through a declared Parameter Ref or a unique active Export of that Ref. Resolve both Stacks independently and compare the supplied value. This proof cannot authorize implementation, substitute for Deploy preflight or confirm AWS state.
+
 - Cross-stack references expose only stable values needed downstream, avoiding unnecessary coupling.
 - For Implement, identify the formal Model resource and attribute, its unique owning Producer Stack, and the Producer template Output/Export. Resolve the Consumer Export name locally using each target environment's stack parameters, defaults and Conditions, and confirm consistent stack dependencies and DeployOrder in the same account/region. String equality alone does not establish a resource reference. Stop without guessing if ownership, target, name, active Output or dependency is ambiguous or unresolved.
 - AWS Export lookup is not an Implement prerequisite: a not-yet-deployed Producer or an observed KeyId of `PENDING_DEPLOY` does not block a confirmed logical reference. Never embed `PENDING_DEPLOY` as a KeyId or infer a physical value. If a necessary Producer Output/Export is missing, add only the necessary definition when authorized by the existing task scope; otherwise stop and report the missing prerequisite. Do not change existing logical IDs or Export names/values merely for naming format.

@@ -1,13 +1,17 @@
 """IMPORT waits and normal exclusions within the six comparison categories."""
 
+from dataclasses import dataclass, field
+
 from contracts.model import MODEL_PENDING_DEPLOY, RESOURCE_TYPE_KEY
 from design.policy_tables import literal
+from services.reference_engine import REFERENCES
 from services.registry import REGISTRY
 from utils.arn_values import generated_attribute
 from utils.cloudformation.inputs import Blocked
 from utils.comparison_contract import CATEGORIES as CATEGORIES
 from utils.comparison_contract import PHASES
 from utils.comparison_contract import validate_cause as validate_cause
+from utils.iac_values import Expression
 
 from .reference_evidence import identifier_text
 
@@ -26,7 +30,15 @@ class DesiredPendingDeployExcluded(Blocked):
 
 class ImportReferenceDeferred(Blocked):
     def __init__(
-        self, phase, service, identity, resource_type, attribute, consumer_property
+        self,
+        phase,
+        service,
+        identity,
+        resource_type,
+        attribute,
+        consumer_property,
+        *,
+        reason="approved handoff required",
     ):
         if phase not in PHASES:
             raise ValueError("invalid IMPORT deferral phase")
@@ -46,10 +58,31 @@ class ImportReferenceDeferred(Blocked):
         super().__init__(
             "IMPORT reference comparison excluded: pending_deploy"
             if phase == "pending_deploy"
-            else "IMPORT reference comparison deferred: "
-            + phase
-            + "; approved handoff required"
+            else "IMPORT reference comparison deferred: " + phase + "; " + reason
         )
+
+    def with_reason(self, reason):
+        """An unordered comparison may try several candidates for this Model leaf."""
+        producer = self.iac_cause["producer"]
+        error = ImportReferenceDeferred(
+            self.iac_cause["phase"],
+            producer["service"],
+            producer["resource"],
+            producer["resourceType"],
+            producer["attribute"],
+            self.iac_cause["consumer_property"],
+            reason=reason,
+        )
+        error.model_key = self.model_key
+        error.pointer = self.pointer
+        return error
+
+
+@dataclass(frozen=True, eq=False)
+class AwaitingParameter(Expression):
+    """Keep a validated typed leaf opaque until the comparison pairs it with IaC."""
+
+    wait: ImportReferenceDeferred = field(repr=False, kw_only=True)
 
 
 def failure_category(error):
@@ -89,8 +122,20 @@ def defer_import_reference(inputs, symbol, resource, consumer_property):
     elif literal(authority[key]) == MODEL_PENDING_DEPLOY:
         phase = "pending_deploy"
     else:
-        identifier_text(inputs, kind, attribute, authority[key])
+        observed = identifier_text(inputs, kind, attribute, authority[key])
+        classify = REGISTRY.comparison_contract(kind).identifier_format
+        if (
+            classify
+            and REFERENCES.ref_attribute(kind) == attribute
+            and classify(observed, inputs.resources) != attribute
+        ):
+            raise Blocked(
+                "attribute_format_unproven: recorded identifier does not match producer attribute"
+            )
         phase = "awaiting_handoff"
-    raise ImportReferenceDeferred(
+    error = ImportReferenceDeferred(
         phase, service, identity, kind, attribute, consumer_property
     )
+    if phase == "awaiting_handoff":
+        error.observed = observed
+    raise error

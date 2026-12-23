@@ -37,6 +37,15 @@ def _callback_Evaluation_evaluate_replace(
     return child if isinstance(child, str) else match.group(0)
 
 
+class ParameterValue(str):
+    """A scalar from an active Ref, retained only for local handoff comparison."""
+
+    def __new__(cls, value, stack, key):
+        result = super().__new__(cls, value)
+        result.stack, result.key = stack, key
+        return result
+
+
 class Evaluation:
     def __init__(
         self,
@@ -226,6 +235,21 @@ class Evaluation:
                 and arg not in parameters | pseudo
             ):
                 raise Blocked("Export name depends on a resource/import")
+            if (
+                self.local_comparison
+                and ("parameter-origin",) in seen
+                and ("export-name",) not in seen
+                and key == "Ref"
+                and arg in parameters
+                and arg not in pseudo
+                and arg in document.get("Parameters", {})
+                and arg not in document.get("Resources", {})
+            ):
+                item = parameters[arg]
+                if isinstance(item, str):
+                    return ParameterValue(item, stack, arg)
+                if isinstance(item, list) and all(isinstance(v, str) for v in item):
+                    return [ParameterValue(v, stack, arg) for v in item]
             if key == "Ref" and arg not in parameters | pseudo:
                 if arg.startswith("AWS::"):
                     raise Blocked(f"unresolved pseudo parameter: {arg}")
@@ -353,6 +377,15 @@ class Evaluation:
                     substitutions,
                 )
                 concrete = re.sub(r"\$\{([^}]+)\}", replace, text)
+                if (
+                    ("parameter-origin",) in seen
+                    and re.fullmatch(r"\$\{([^}]+)\}", text)
+                    and len(resolved) == 1
+                ):
+                    key, child = next(iter(resolved.items()))
+                    if key not in variables and key in parameters:
+                        return self.evaluate(stack, {"Ref": key}, seen)
+                    return child
                 if all(isinstance(child, str) for child in resolved.values()):
                     return concrete
                 if re.fullmatch(r"\$\{([^}]+)\}", text) and len(resolved) == 1:
@@ -368,6 +401,8 @@ class Evaluation:
                 delimiter, parts = str(arg[0]), self.evaluate(stack, arg[1], seen)
                 if not isinstance(parts, list):
                     raise ValueError("invalid Join operands")
+                if len(parts) == 1 and isinstance(parts[0], ParameterValue):
+                    return parts[0]
                 if all(isinstance(part, str) for part in parts):
                     return delimiter.join(parts)
                 if not all(self.string_operand(part) for part in parts):

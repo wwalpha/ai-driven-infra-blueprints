@@ -20,6 +20,7 @@ from issues.records import identifier
 from issues.reports import iac_report
 from support import issues_scan_fixtures as fixtures
 from support.it_case_receipt import it_case
+from support.model_reference_fixtures import reference, resource_values, write
 from support.model_sources import catalog_display
 from support.validator import load as load
 
@@ -373,7 +374,123 @@ def sqs_policy_artifact_checks():
     )
 
 
+@it_case
+def import_parameter_checks():
+    """One formal IMPORT used directly and through a distinct Stack's active Output."""
+
+    with tempfile.TemporaryDirectory(prefix="import-parameter-") as temporary:
+        root = Path(temporary) / "project"
+        _, template = fixtures.fixture(root, stacks=2, services=("s3",))
+        scope = dict(environment="dev", target="123456789012")
+        source, producer = resource_values(
+            root, "vpc", "EC2.VPC", attribute="VpcId", observed="vpc-12345678", **scope
+        )
+        producer.pop("desired.resource.001.cfn-logicalId")
+        producer["desired.resource.001.resourceMode"] = "IMPORT"
+        write(source, producer)
+        target, consumer = resource_values(
+            root, "vpc-endpoint", "EC2.VPCEndpoint", attribute="Id", **scope
+        )
+        consumer["desired.resource.001.cfn-logicalId"] = (
+            "cfn-stack-app-dev-data1-Endpoint"
+        )
+        ref = reference("EC2_VPC_001", "VpcId")
+        policy = {
+            "Statement": [{"Condition": {"StringEquals": {"aws:SourceVpc": ref}}}]
+        }
+        for index, (key, value) in enumerate(
+            [("VpcId", ref), ("PolicyDocument", policy)], 1
+        ):
+            consumer[f"desired.row.001-00{index}.property"] = "EC2.VPCEndpoint." + key
+            consumer[f"desired.row.001-00{index}.value"] = "`" + json.dumps(value) + "`"
+            consumer[f"desired.row.001-00{index}.comment"] = "合成"
+        write(target, consumer)
+        template["Parameters"]["Input"] = {"Type": "AWS::EC2::VPC::Id"}
+        template["Outputs"] = {
+            "Network": {
+                "Value": {"Ref": "Input"},
+                "Condition": "Active",
+                "Export": {"Name": {"Fn::Sub": "net-${Environment}-${Name}"}},
+            }
+        }
+        props = {"VpcId": {"Ref": "Input"}, "PolicyDocument": deepcopy(policy)}
+        props["PolicyDocument"]["Statement"][0]["Condition"]["StringEquals"][
+            "aws:SourceVpc"
+        ] = {"Fn::ImportValue": {"Fn::Sub": "net-${Environment}-data2"}}
+        template["Resources"]["Endpoint"] = {
+            "Type": "AWS::EC2::VPCEndpoint",
+            "Properties": props,
+        }
+        fixtures.mutate_template(root, template)
+        for number in (1, 2):
+            path = (
+                root
+                / f"infra/cloudformation/parameters/dev/123456789012/stack-{number}.json"
+            )
+            params = json.loads(path.read_text(encoding="utf-8"))
+            params.append(
+                dict(
+                    ParameterKey="Input",
+                    ParameterValue="vpc-12345678" if number == 1 else "vpc-87654321",
+                )
+            )
+            fixtures.write(path, json.dumps(params))
+        services = ["vpc-endpoint"]
+        comparison, records = fixtures.compare(root, services)
+        assert {item["property"]: item["category"] for item in records} == {
+            "EC2.VPCEndpoint.VpcId": "matched",
+            "EC2.VPCEndpoint.PolicyDocument": "difference",
+        }, records
+        artifact = dict(
+            version=6,
+            **aggregate(
+                records,
+                "dev",
+                "123456789012",
+                services,
+                comparison.display_differences,
+                redact=comparison.redacted,
+            ),
+        )
+        assert summary(artifact)["iac_differences"] == 1
+        assert "ISSUE-" in iac_report(
+            "dev", "123456789012", services, records, artifact=artifact
+        )
+
+        # Reusing the template must not reuse a value from a different Stack.
+        template["Parameters"]["Input"]["NoEcho"] = True
+        fixtures.mutate_template(root, template)
+        comparison, masked = fixtures.compare(root, services)
+        protected = dict(
+            version=6,
+            **aggregate(
+                masked,
+                "dev",
+                "123456789012",
+                services,
+                comparison.display_differences,
+                redact=comparison.redacted,
+            ),
+        )
+        report = iac_report("dev", "123456789012", services, masked, artifact=protected)
+        assert summary(protected)["iac_differences"] == 1
+        assert "vpc-87654321" not in json.dumps(protected) + report
+
+        # A required consumer input cannot be inferred from the observed ID or an Export.
+        path = root / "infra/cloudformation/parameters/dev/123456789012/stack-1.json"
+        fixtures.write(path, json.dumps(params[:-1]))
+        _, failed = fixtures.compare(root, services)
+        assert (
+            failed[0]["category"] == "error"
+            and "required parameter missing" in failed[0]["reason"]
+        ), failed
+        fixtures.write(path, "[")
+        _, failed = fixtures.compare(root, services)
+        assert failed[0]["category"] == "error", failed
+
+
 if __name__ == "__main__":
     with catalog_display():
         main_checks()
         sqs_policy_artifact_checks()
+        import_parameter_checks()

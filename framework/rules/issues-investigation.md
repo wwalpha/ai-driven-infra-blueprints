@@ -423,7 +423,7 @@ Do not reaggregate or paste the entire report into chat.
 
 ## Comparison coverage
 
-Desired properties are authoritative. Do not use observed/generated Markdown bodies for IaC comparison. Use CloudFormation formal catalog types, `cfn-logicalId`, stack models, per-stack parameters, and target context. Only explicit `cfn-logicalId` and declared Stack mappings establish CREATE correspondence; do not infer unconfirmed mappings. Read only reference-target model information for external services; do not expand investigation scope.
+Desired properties are authoritative. Use validated recorded identifiers only as reference evidence. Never use generated Markdown as desired authority. Use CloudFormation formal catalog types, `cfn-logicalId`, stack models, per-stack parameters, and target context. Only explicit `cfn-logicalId` and declared Stack mappings establish CREATE correspondence; do not infer unconfirmed mappings. Read only reference-target model information for external services; do not expand investigation scope.
 
 Supported scope: literals, values with confirmed schema types, nested objects/ordered arrays, JSON documents/policies, Ref/GetAtt resource identities and attributes, parameters/defaults, Condition/If/Equals/And/Or/Not, parameter/pseudo-only Sub/Join, Select/Split/FindInMap, formal independent children, and inline children with unique parent Refs. Retain formal conversion of model `.Name` to Name tags and exclusions such as S3.Region/identifier outputs. Unselected settings present only in IaC are not violations. Tag arrays use formal key matching. IAM policy Statement arrays and ManagedPolicy role attachments compare without order while retaining duplicates; other arrays retain order and duplicates. ManagedPolicy Roles includes proven attachments through same-stack Role.ManagedPolicyArns. CodeBuild environment references require the explicit variable Type and a supported producer contract; secret selectors and KMS aliases retain their identity. Compare the whole object/document when specified as a whole.
 
@@ -460,7 +460,35 @@ SQS QueuePolicy Model GetAtt resolves only through its current stack's validated
 mapping and supported attributes; missing/inactive resources and cross-stack guesses
 remain uncompared. These local contracts do not enable AWS or deployment evaluation.
 
-Uncompared: Terraform (no existing reliable local mapping/evaluator), Transform, ImportValue whose approved handoff cannot be proved locally, unknown attributes/nonunique mappings, unsupported expressions, and unconfirmed values/types. This is not a configuration marking all resources unsupported. IMPORT itself is not generated; absent IaC is not missing. Explicit missing CREATE templates/resources/properties are non-blocking differences. Input syntax/read/save failures are errors, not success.
+Uncompared: Terraform (no existing reliable local mapping/evaluator), Transform, ImportValue with unresolved lookup or expression, unknown attributes/nonunique mappings, unsupported expressions, and unconfirmed values/types. This is not a configuration marking all resources unsupported. IMPORT itself is not generated; absent IaC is not missing. Explicit missing CREATE templates/resources/properties are non-blocking differences. Input syntax/read/save failures are errors, not success.
+
+### Existing IMPORT parameter handoffs
+
+For local comparison only, retain each validated `$modelRef` to an IMPORT identifier
+until comparison of the corresponding active CREATE property. Require the formal
+Stack, template, logical ID, resource type, producer attribute and receiving
+contract. Preserve Model key and JSON Pointer through nested projections and the
+existing ordered, keyed or unordered comparison. Only the active IaC expression
+can supply evidence. A literal, a similar name or an identifier found elsewhere
+cannot.
+
+Accept a declared Parameter Ref with a compatible scalar value from strict Stack
+inputs (explicit value or applicable Default). For ImportValue, independently
+evaluate the import and Export names in their own Stack contexts, including actual
+parameters, pseudo parameters and Conditions. Require a complete search of registered
+Stacks in this environment and target, the same partition, execution account and
+Region, and exactly one active Export in another Stack. Trace its Output.Value to
+the supplying Parameter. Retain only masked evidence in detail. Cycles, unknown
+conditions and unsupported expressions remain unresolved. Input and evaluation
+errors retain their own classification.
+
+Compare the effective value with the validated recorded identifier only after
+proving the path. Equality is `matched` and inequality is `difference`. A missing
+handoff leaves the specific leaf deferred. Keep independent differences and the
+existing property-level record counts, including one parent record for multiple
+matched leaves. A proven path grants no new handoff design, approval, ownership,
+Deploy permission or AWS verification. Preserve explicit restrictions and
+existing specialized reference contracts.
 
 Keep the comparison categories distinct: `deferred` means reference comparison is on hold; `excluded` means outside the current comparison; `uncompared` means reference resolution/comparison could not complete; `error` means a processing/evaluation failure. Retain existing supported local IMPORT resolution paths. Where validated producer/receiving contracts reach the IMPORT handoff check, select the phase from authoritative observations (not rendered labels):
 
@@ -468,7 +496,7 @@ Keep the comparison categories distinct: `deferred` means reference comparison i
 | --- | --- | --- |
 | Identifier observation absent | `unobserved` | `deferred` |
 | Identifier observation is `PENDING_DEPLOY` | `pending_deploy` | `excluded` |
-| Identifier observation exists and passes identifier validation, but approved handoff is still required | `awaiting_handoff` | `deferred` |
+| Identifier is valid but the active local handoff is unproven | `awaiting_handoff` | `deferred` |
 
 Invalid identifiers/contracts retain their existing uncompared/error classification; they are not normal waits. All six record categories (`matched`, `difference`, `deferred`, `uncompared`, `error`, `excluded`) remain in the v6 artifact and record counts. Only difference/uncompared/error records enter `iac_issues` and Issue category counts; deferred/excluded records have no Issue ID. `iac_status` priority is error → partial (uncompared or deferred) → differences → complete match → no compared records. Deferred is partial, never matched or complete. `pending_deploy` requires no comparison at present: it contributes neither uncompared/deferred nor partial/repair-required status; excluded-only scope is no compared records, not equality.
 

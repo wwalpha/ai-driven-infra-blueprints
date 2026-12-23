@@ -21,7 +21,7 @@ from services.registry import REGISTRY
 from utils.cloudformation.inputs import Blocked
 from utils.iac_values import Expression, ResourceReference
 
-from .deferral import ImportReferenceDeferred
+from .deferral import AwaitingParameter, ImportReferenceDeferred
 from .reference_evidence import validate_declaration
 
 
@@ -143,6 +143,14 @@ class ModelReferences:
                 if failures is None:
                     raise
                 failures.append((path, pointer or "", error))
+                if error.iac_cause["phase"] == "awaiting_handoff" and not any(
+                    token.startswith("Fn::") for token in (pointer or "").split("/")
+                ):
+                    error.model_key = key
+                    error.pointer = pointer or ""
+                    return AwaitingParameter("Unverified", [], wait=error)
+                if (pointer or "").endswith(("/Fn::If/1", "/Fn::If/2")):
+                    symbol.import_wait = (key, error)
                 # The evaluator must still validate the complete intrinsic's other operands.
                 return (
                     symbol

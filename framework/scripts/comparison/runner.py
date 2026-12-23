@@ -58,6 +58,7 @@ class Settings:
     desired: dict[str, ComparisonValue] = field(default_factory=dict)
     sources: dict[str, list[JsonObject | None]] = field(default_factory=dict)
     incomplete: dict[str, list[JsonObject]] = field(default_factory=dict)
+    handoffs: set[str] = field(default_factory=set)
     exact: set[str] = field(default_factory=set)
     result: RowResult = field(default_factory=RowResult)
 
@@ -735,6 +736,15 @@ class Comparison(Inputs):
                         )
                         settings.result.warnings.extend(prepared.warnings)
                         for path, pointer, error in prepared.failures:
+                            if (
+                                prepared.error is None
+                                and hasattr(error, "model_key")
+                                and isinstance(error, ImportReferenceDeferred)
+                            ):
+                                settings.handoffs.add(
+                                    re.sub(r"\[\d*\]", "", short.split(".", 1)[0])
+                                )
+                                continue
                             self.incomplete_value(
                                 settings,
                                 service,
@@ -888,7 +898,7 @@ class Comparison(Inputs):
                     prepared = evaluation.project_actual(
                         actual,
                         evaluate=lambda child: self.evaluate_for_comparison(
-                            name, child
+                            name, child, handoff=key in settings.handoffs
                         ),
                         property_name=prop,
                         model_path=template,
@@ -964,6 +974,7 @@ class Comparison(Inputs):
             diagnostic_kind=kind,
         )
         warnings.extend(decision.candidate_warnings)
+        seen_waits = set()
         if prepared is not None:
             for _path, pointer, error in (
                 *prepared.failures,
@@ -973,6 +984,28 @@ class Comparison(Inputs):
                     error, ImportReferenceDeferred
                 ):
                     actual_error = actual_error or error
+                    continue
+                if isinstance(error, ImportReferenceDeferred) and hasattr(
+                    error, "model_key"
+                ):
+                    if (error.model_key, pointer) not in seen_waits:
+                        seen_waits.add((error.model_key, pointer))
+                        failures.append(
+                            self.make_record(
+                                "deferred",
+                                service,
+                                identity,
+                                error.iac_cause["consumer_property"],
+                                str(error),
+                                source=dict(
+                                    self.source(service, error.model_key) or {},
+                                    pointer=pointer,
+                                ),
+                                stack=name,
+                                template=iac_source,
+                                cause=error.iac_cause,
+                            )
+                        )
                     continue
                 location = self.template_location(raw_actual, pointer, iac_source)
                 failures.append(
@@ -990,10 +1023,19 @@ class Comparison(Inputs):
                 )
         if actual_error is not None and decision.equal is True:
             decision = replace(decision, equal=None, differences=())
+        # Successful leaf diagnostics alone do not create an uncompared parent.
+        unresolved_diagnostics = (
+            any(
+                item.get("local_comparison") != "matched"
+                for item in decision.diagnostics
+            )
+            if key in settings.handoffs
+            else bool(decision.diagnostics)
+        )
         if failures and decision.equal is not False:
             if (
                 actual_error is None
-                and not decision.diagnostics
+                and not unresolved_diagnostics
                 and not list(unverified(value))
             ):
                 return RowResult(failures, warnings)
@@ -1004,7 +1046,7 @@ class Comparison(Inputs):
             key in settings.incomplete
             and decision.equal is None
             and actual_error is None
-            and not decision.diagnostics
+            and not unresolved_diagnostics
             and not list(unverified(value))
             and not list(unverified(actual))
         ):

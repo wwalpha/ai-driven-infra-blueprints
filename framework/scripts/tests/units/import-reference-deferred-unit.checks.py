@@ -21,7 +21,10 @@ from comparison.deferral import (
 )
 from comparison.values import desired_value
 from issues.aggregate import iac_summary
+from support.model_reference_fixtures import reference
 from support.pytest_cli import run
+from support.reference_evidence_shared import fixture, resource, setting
+from support.reference_evidence_shared import offline as offline
 from support.regression_cases import case_ids
 from utils.cloudformation.inputs import Blocked
 
@@ -212,6 +215,173 @@ def test_hidden_generated_output_defers_without_identifier_row(kind, attribute):
             inputs, symbol, {"resourceType": kind}, "Consumer.Resource.Value"
         )
     assert failure_category(failure.value) == "uncompared"
+
+
+def import_network(kind, attribute, identifiers):
+    """Formal receivers with unrelated Parameter names and distinct IMPORT producers."""
+    comparison = fixture()
+    document, parameters, pseudo = comparison.stack_inputs["producer"]
+    document["Parameters"] = {}
+    document["Conditions"] = {"Skip": {"Fn::Equals": ["x", "y"]}}
+    pseudo["AWS::NoValue"] = {"$noValue": True}
+    desired = []
+    for index, value in enumerate(identifiers, 1):
+        identity = f"{index:03}"
+        resource(
+            comparison,
+            "network",
+            identity,
+            kind,
+            "External" + identity,
+            [(attribute, "PENDING_DEPLOY", value)],
+        )
+        comparison.resources["network"][identity]["resourceMode"] = "IMPORT"
+        model = comparison.models["network"]
+        for mapping in (model.values, model.authoritative):
+            mapping["desired.resource." + identity + ".resourceMode"] = "IMPORT"
+        desired.append(reference(kind.replace(".", "_") + "_" + identity, attribute))
+        document["Parameters"]["P" + str(index)] = {"Type": "String"}
+        parameters["P" + str(index)] = value
+    return comparison, desired
+
+
+@pytest.mark.parametrize(
+    "kind,attribute,prop,prefix",
+    [
+        ("EC2.Subnet", "SubnetId", "SubnetIds", "subnet"),
+        ("EC2.RouteTable", "RouteTableId", "RouteTableIds", "rtb"),
+    ],
+)
+@pytest.mark.parametrize(
+    "keys,expected",
+    [
+        (["P1", "P2"], "matched"),
+        (["P2", "P1"], "difference"),
+        (["P1", "P1"], "difference"),
+        (["P1"], "difference"),
+        (["P1", "P2", "P2"], "difference"),
+    ],
+)
+def test_active_array_parameters(kind, attribute, prop, prefix, keys, expected):
+    """NoValue is removed before ordered membership and multiplicity checks."""
+    comparison, desired = import_network(
+        kind, attribute, [prefix + "-12345678", prefix + "-87654321"]
+    )
+    actual = [
+        {"Fn::If": ["Skip", {"Ref": "P2"}, {"Ref": "AWS::NoValue"}]},
+        *[{"Ref": key} for key in keys],
+    ]
+    records = setting(comparison, "EC2.VPCEndpoint", prop, desired, actual)
+    assert [r["category"] for r in records] == [expected], records
+
+
+@pytest.mark.parametrize(
+    "first,expected",
+    [
+        ("subnet-12345678", ["difference", "deferred"]),
+        ({"Ref": "P1"}, ["difference"]),
+        ({"Ref": "Absent"}, ["uncompared"]),
+    ],
+)
+def test_independent_parameter_difference(first, expected):
+    """A literal equal to the observation cannot prove a handoff or hide another mismatch."""
+    comparison, desired = import_network(
+        "EC2.Subnet", "SubnetId", ["subnet-12345678", "subnet-87654321"]
+    )
+    records = setting(
+        comparison, "EC2.VPCEndpoint", "SubnetIds", desired, [first, {"Ref": "P1"}]
+    )
+    assert sorted(r["category"] for r in records) == sorted(expected), records
+
+
+@pytest.mark.parametrize(
+    "fault,expected",
+    [
+        ("ok", "matched"),
+        ("wrong", "difference"),
+        ("literal", "deferred"),
+        ("absent", "uncompared"),
+        ("duplicate", "uncompared"),
+        ("inactive", "uncompared"),
+        ("cycle", "uncompared"),
+        ("AWS::Region", "uncompared"),
+        ("AWS::AccountId", "uncompared"),
+        ("unknown", "uncompared"),
+    ],
+)
+def test_parameter_export_proof(fault, expected):
+    """Only one active in-scope Output may supply the actual parameter value."""
+    comparison, desired = import_network("EC2.Subnet", "SubnetId", ["subnet-12345678"])
+    document, params, pseudo = comparison.stack_inputs["consumer"]
+    if fault in ("AWS::AccountId", "AWS::Region"):
+        comparison.stack_inputs["consumer"] = (
+            document,
+            params,
+            dict(
+                pseudo,
+                **{fault: "us-east-1" if fault == "AWS::Region" else "111111111111"},
+            ),
+        )
+    document["Parameters"] = {"P1": {"Type": "String"}}
+    params["P1"] = "subnet-87654321" if fault == "wrong" else "subnet-12345678"
+    import_value = {"Fn::ImportValue": "network"}
+    output = {"Export": {"Name": "network"}, "Value": {"Ref": "P1"}}
+    if fault == "literal":
+        output["Value"] = params["P1"]
+    if fault == "cycle":
+        output["Value"] = import_value
+    if fault in ("inactive", "unknown"):
+        document["Conditions"] = {"Off": {"Fn::Equals": ["x", "y"]}}
+        output["Condition"] = "Off" if fault == "inactive" else "Unknown"
+    if fault != "absent":
+        document["Outputs"]["One"] = output
+    if fault == "duplicate":
+        document["Outputs"]["Two"] = output
+    records = setting(comparison, "EC2.Instance", "SubnetId", desired[0], import_value)
+    assert [r["category"] for r in records] == [expected], records
+
+
+@pytest.mark.parametrize(
+    "second,expected",
+    [("subnet-87654321", "deferred"), ({"Ref": "Missing"}, "uncompared")],
+)
+def test_unproven_sibling(second, expected):
+    """A matched prefix must not promote the whole array or add a second Issue."""
+    comparison, desired = import_network(
+        "EC2.Subnet", "SubnetId", ["subnet-12345678", "subnet-87654321"]
+    )
+    records = setting(
+        comparison, "EC2.VPCEndpoint", "SubnetIds", desired, [{"Ref": "P1"}, second]
+    )
+    assert [r["category"] for r in records] == [expected], records
+
+
+@pytest.mark.parametrize(
+    "observed,expected",
+    [
+        (None, "deferred"),
+        ("PENDING_DEPLOY", "excluded"),
+        ("vpc-12345678", "uncompared"),
+    ],
+)
+def test_parameter_does_not_override_observation(observed, expected):
+    """Even an active Parameter cannot replace missing, pending or invalid authority."""
+    comparison, desired = import_network("EC2.Subnet", "SubnetId", [observed])
+    comparison.stack_inputs["producer"][1]["P1"] = "subnet-12345678"
+    records = setting(comparison, "EC2.Instance", "SubnetId", desired[0], {"Ref": "P1"})
+    assert [r["category"] for r in records] == [expected], records
+
+
+@pytest.mark.parametrize("selected,expected", [("P1", "difference"), ("P2", "matched")])
+def test_active_model_and_template_branches(selected, expected):
+    """Both selectors use the Stack condition. An inactive reference proves nothing."""
+    comparison, desired = import_network(
+        "EC2.Subnet", "SubnetId", ["subnet-12345678", "subnet-87654321"]
+    )
+    model = {"Fn::If": ["Skip", *desired]}
+    actual = {"Fn::If": ["Skip", {"Ref": "Missing"}, {"Ref": selected}]}
+    records = setting(comparison, "EC2.Instance", "SubnetId", model, actual)
+    assert [r["category"] for r in records] == [expected], records
 
 
 if __name__ == "__main__":

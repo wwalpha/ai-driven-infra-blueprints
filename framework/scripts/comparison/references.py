@@ -18,6 +18,7 @@ class ReferenceDecision:
     diagnostics: tuple = ()
     equivalent: bool = False
     comparisons: tuple = ()
+    failures: tuple = ()
 
 
 def reference_forms(kind, path, *, local_comparison, property_schema):
