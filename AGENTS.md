@@ -2,6 +2,12 @@
 
 **First reads for Model and IaC requests, including dry runs.** Read this file and [Workflow selection](framework/rules/task-contract.md#workflow-selection) before project discovery. The first shell batch may include timing and checkout checks. Do not include directory listings, file searches, Model or template reads in that batch.
 
+Use the requested repository as the working directory for every call. Read Workflow selection once with this portable command, skipping separate heading scans.
+
+```sh
+awk '/^## Workflow selection$/ {show=1} show && /^## / && $0 != "## Workflow selection" {exit} show' framework/rules/task-contract.md
+```
+
 1. Open the selected Skill directly at `.agents/skills/<skill>/SKILL.md` and follow its prompt reads before data access. For a known choice, read the Skill and its required prompt sections together in that order.
 2. Execute the prompt's targeted lookup first. Batch independent target queries. Scope additional reads to the missing evidence. Do not repeat a lookup via raw files or scan the repository for confirmation.
 3. A read-only answer reports the actual evidence and any gaps. Do not start a change Task or claim formal completion. Preserve required checks for the requested phase.
