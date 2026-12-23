@@ -7,6 +7,7 @@ import aws_mapping as _imports_aws_mapping
 import model.importing.inventory as _imports_model_importing_inventory
 from aws_mapping import Property, registry
 from aws_mapping_catalog import project
+from aws_read_access import permitted
 from contracts.mapping import MAPPING_RESOURCE_TYPE_KEY
 from utils.comparison_rows import select
 from utils.input_cache import memoized
@@ -29,6 +30,12 @@ def comparison(root, service):
     return compile_comparison(root, service, registry(root, service))
 
 
+@memoized
+def audit_comparison(root, service):
+    """Standalone audit scripts use only their embedded adapters and provider schemas."""
+    return compile_comparison(root, service, registry(root, service), audit=True)
+
+
 def import_comparison(root, service):
     runtime_registry = _imports_aws_mapping.runtime_registry
     return compile_comparison(
@@ -36,11 +43,9 @@ def import_comparison(root, service):
     )
 
 
-def compile_comparison(root, service, mapping, importing=False):
+def compile_comparison(root, service, mapping, importing=False, *, audit=False):
     m = module("model/adapters/aws.py", "model.adapters.aws")
-    adapter = (
-        m.service_module(service) if not importing or service in m.SERVICES else None
-    )
+    adapter = m.service_module(service) if service in m.SERVICES else None
     properties = dict(mapping.properties)
     for key, prop in properties.items():
         field = prop.field
@@ -49,22 +54,33 @@ def compile_comparison(root, service, mapping, importing=False):
             field = replace(field, classification="supported", reason="")
         if field.classification == "supported":
             getter = mapping.getters[field.getter]
-            if getter.get("kind") == "cloudcontrol" and (
-                importing
-                or getter[MAPPING_RESOURCE_TYPE_KEY]
-                in getattr(adapter, "CLOUDCONTROL_RESOURCE_TYPES", ())
-            ):
-                pass
-            elif getter.get("kind") in {"sdk", "cloudcontrol"}:
+            if getter.get("kind") in {"sdk", "cloudcontrol"}:
                 api = (getter["service"], getter["operation"])
-                if api not in getattr(adapter, "APIS", ()):
+                if getter["kind"] == "cloudcontrol":
+                    supported = importing or (
+                        getter[MAPPING_RESOURCE_TYPE_KEY]
+                        in getattr(adapter, "CLOUDCONTROL_RESOURCE_TYPES", ())
+                        if audit
+                        else permitted(*api)
+                    )
+                else:
+                    supported = (
+                        api in getattr(adapter, "APIS", ())
+                        if importing or audit
+                        else permitted(*api)
+                    )
+                if not supported:
                     field = replace(
                         field,
                         classification="sdk_unavailable",
-                        reason="Mapping API is outside the existing service read-only allowlist: "
+                        reason=(
+                            "Mapping API is outside the existing service read-only allowlist: "
+                            if importing or audit
+                            else "Unsafe or unclassified Mapping API: "
+                        )
                         + ".".join(api),
                     )
-                elif (
+                elif getter["kind"] == "sdk" and (
                     getattr(adapter, "SDK_OPERATIONS", {}).get(
                         getter[MAPPING_RESOURCE_TYPE_KEY]
                     )
@@ -100,7 +116,9 @@ def value(ctx, resource, mapping, prop, key):
         return response, project(prop, response)
     if getter.get("kind") == "sdk":
         api = (getter["service"], getter["operation"])
-        if api not in resource.module.APIS or api not in ctx.allowed:
+        if ctx.import_mode and (
+            api not in resource.module.APIS or api not in ctx.allowed
+        ):
             raise ValueError("Mapping API is outside the read-only allowlist")
         response = ctx.fetch(resource, field.getter, getter)
         payload = (

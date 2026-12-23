@@ -22,7 +22,7 @@ def verified_context(stub, root, allowed):
     }
     session = SimpleNamespace(client=partial(stub.client, stub.context))
     context = m.Context(root, target, session=session, services=[])
-    context.allowed.update(allowed)
+    TestCase().assertTrue(set(allowed) <= context.allowed)
     # Identity verification has its own UT; these synthetic cases isolate Adapter reads.
     context.verified = True
     return context

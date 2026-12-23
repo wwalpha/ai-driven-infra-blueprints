@@ -22,7 +22,8 @@ import utils.file_operations as _imports_utils_file_operations
 import utils.iac_values as _imports_iac_values
 import utils.input_cache as _imports_input_cache
 from aws_mapping_catalog import under
-from aws_mapping_compare import comparison
+from aws_mapping_compare import audit_comparison as comparison
+from aws_read_access import SECRET_OUTPUT, SENSITIVE, permitted
 from contracts import mapping as _mapping_contract
 from contracts import model as _model_contract
 from contracts import repository as _repository_contract
@@ -1129,7 +1130,7 @@ def _build(root, environment, selector, service, standalone):
         "import argparse, hashlib, json, math, os, posixpath, random, re, subprocess, sys, threading, time\n"
         "from collections import Counter, defaultdict\nfrom collections.abc import Mapping\n"
         "from copy import deepcopy\nfrom threading import RLock\nfrom concurrent.futures import Future\n"
-        "from functools import partial as _bind_framework_callback\n"
+        "from functools import cached_property, partial as _bind_framework_callback\n"
         "from itertools import combinations\n"
         "from decimal import Decimal, InvalidOperation\n"
         "from dataclasses import dataclass\nfrom pathlib import Path, PurePosixPath\nfrom types import SimpleNamespace\nfrom urllib.parse import unquote\n"
@@ -1172,6 +1173,33 @@ def _build(root, environment, selector, service, standalone):
             f"{name} = {getattr(contract, name)!r}\n" for name in names
         )
     engine += contract_bindings
+    # Embed just the audit adapters' verified reads. Standalone scripts have no catalog file.
+    operations = {
+        ("sts", "get_caller_identity"),
+        ("kms", "describe_key"),
+        ("cloudformation", "list_exports"),
+        ("cloudformation", "describe_stacks"),
+    }
+    adapter_names = set(mappings) | {"iam", "kms"}
+    if secret_producers:
+        adapter_names.add("secrets-manager")
+    if any(
+        row.get("producer", {}).get("endpointId")
+        for rows in resolved_rows.values()
+        for row in rows.values()
+    ):
+        adapter_names.add("vpc-endpoint")
+    for name in adapter_names:
+        adapter = m.service_module(name)
+        operations.update(adapter.APIS)
+        if getattr(adapter, "CLOUDCONTROL_RESOURCE_TYPES", ()):
+            operations.add(("cloudcontrol", "get_resource"))
+    reads = sorted(api for api in operations if permitted(*api))
+    engine += f"def comparison_operations(): return {tuple(reads)!r}\n"
+    engine += f"SENSITIVE = re.compile({SENSITIVE.pattern!r}, re.I)\nSECRET_OUTPUT = re.compile({SECRET_OUTPUT.pattern!r}, re.I)\n"
+    engine += definitions(
+        scripts / "aws_read_access.py", ["require_read", "safe_payload"]
+    )
     sdk_shapes = {}
     for service_name, operation, sdk_name in (
         ("quicksight", "describe_group", "DescribeGroup"),
@@ -1321,6 +1349,7 @@ def _build(root, environment, selector, service, standalone):
             "stable",
             "policy",
             "redacted",
+            "authorize",
             "Context",
             "Model",
             "Resource",
@@ -1335,8 +1364,9 @@ def _build(root, environment, selector, service, standalone):
     )
     engine += definitions(
         scripts / "model/importing/inventory.py",
-        ["cloudcontrol_value", "pointer_value", "properties_json"],
+        ["cloudcontrol_value", "pointer_value", "properties_json", "provider_record", "cloud_identity_matches"],
     )
+    engine += "Context.standalone = True\n"
     engine += definitions(scripts / "model/importing/discovery.py", ["type_name"])
     engine += definitions(
         scripts / "services/route53/inventory.py",
@@ -1346,20 +1376,7 @@ def _build(root, environment, selector, service, standalone):
     mapped = definitions(scripts / "aws_mapping_compare.py", ["value"])
     adapters = {
         name: input_text(scripts / REGISTRY.aws_adapters[name].source, encoding="utf-8")
-        for name in sorted(
-            set(mappings)
-            | {"iam", "kms"}
-            | ({"secrets-manager"} if secret_producers else set())
-            | (
-                {"vpc-endpoint"}
-                if any(
-                    row.get("producer", {}).get("endpointId")
-                    for rows in resolved_rows.values()
-                    for row in rows.values()
-                )
-                else set()
-            )
-        )
+        for name in sorted(adapter_names)
     }
     adapters = {
         name: embed_adapter(source, name, engine) for name, source in adapters.items()

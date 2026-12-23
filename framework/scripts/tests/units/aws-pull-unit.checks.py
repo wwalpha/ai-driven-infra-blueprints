@@ -3,6 +3,7 @@
 import copy
 import json
 import sys
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -524,6 +525,191 @@ def check_pull_observation_rejects_a_different_resource_or_scope(tmp_path, field
     item[field] = "other"
     with pytest.raises(ValueError):
         proposed_values(snapshot, [item])
+
+
+def datazone_transport(stacks, records, service, operation, **inputs):
+    if (service, operation) == ("cloudformation", "describe_stack_resource"):
+        assert inputs["StackName"] == "actual-stack"
+        return {"StackResourceDetail": stacks[inputs["LogicalResourceId"]]}
+    if service == "datazone":
+        if operation == "get_connection":
+            assert inputs["withSecret"] is False
+            return {
+                "domainId": inputs["domainIdentifier"],
+                "connectionId": inputs["identifier"],
+            }
+        assert operation == "get_environment_blueprint_configuration"
+        return {
+            "domainId": inputs["domainIdentifier"],
+            "environmentBlueprintId": inputs["environmentBlueprintIdentifier"],
+        }
+    assert (service, operation) == ("cloudcontrol", "get_resource")
+    physical = inputs["Identifier"]
+    return {
+        "TypeName": inputs["TypeName"],
+        "ResourceDescription": {
+            "Identifier": physical,
+            "Properties": json.dumps(records[physical]),
+        },
+    }
+
+
+def test_pending_datazone_stack_proof(tmp_path, monkeypatch, capsys):
+    """60 CREATE rows must pass actual Mapping acquisition and observation validation."""
+    tmp_path = tmp_path / "repo"
+    setup(tmp_path, ["datazone"], [], environments=("dev",))
+    project = tmp_path / "project.json"
+    target = json.loads(project.read_text())["targets"][0]
+    target["alias"] = "cde"
+    project.write_text(json.dumps({"targets": [target]}), encoding="utf-8")
+    path = tmp_path / "model/dev/cde/datazone.properties"
+    write_model(
+        path.with_name("cloudformation-stacks.properties"),
+        {
+            "desired.stack.001.placementName": "fixed",
+            "desired.stack.001.name": "actual-stack",
+            "desired.stack.001.template": "example.yaml",
+            "desired.stack.001.parameters": "parameters.json",
+            "desired.stack.001.deployOrder": "1",
+            "desired.deployment.maxConcurrentStacks": "1",
+        },
+    )
+    values, allocated, stacks, records, expected = {}, {}, {}, {}, {}
+    for suffix, count, attribute in [
+        ("Project", 26, "Id"),
+        ("Connection", 24, "ConnectionId"),
+        ("EnvironmentBlueprintConfiguration", 4, "EnvironmentBlueprintId"),
+        ("ProjectProfile", 2, "Identifier"),
+        ("PolicyGrant", 4, "GrantId"),
+    ]:
+        kind = "DataZone." + suffix
+        for _ in range(count):
+            number = f"{len(stacks) + 1:03d}"
+            allocated[kind] = int(number)
+            logical = "Resource" + number
+            ref = json.dumps(
+                {
+                    "$modelRef": {
+                        "logicalId": kind.replace(".", "_") + "_" + number,
+                        "attribute": attribute,
+                    }
+                }
+            )
+            values.update(
+                resource_values(number, kind, logical, "CREATE", [(attribute, ref)])
+            )
+            values[f"desired.resource.{number}.cfn-logicalId"] = "fixed-" + logical
+            observed = f"observed.row.{number}-001.value"
+            values[observed] = "`PENDING_DEPLOY`"
+            identifier = "id" + number
+            expected[observed] = "`" + identifier + "`"
+            domain = (
+                "DomainIdentifier"
+                if suffix in {"PolicyGrant", "ProjectProfile"}
+                else "DomainId"
+            )
+            props = {domain: "dzd-example", attribute: identifier}
+            if suffix == "PolicyGrant":
+                props.update(
+                    EntityIdentifier="unit",
+                    EntityType="DOMAIN_UNIT",
+                    PolicyType="CREATE_PROJECT",
+                )
+            physical = "|".join(props.values())
+            records[physical] = props
+            stacks[logical] = dict(
+                StackName="actual-stack",
+                LogicalResourceId=logical,
+                ResourceType="AWS::DataZone::" + suffix,
+                PhysicalResourceId=physical,
+                ResourceStatus="CREATE_COMPLETE",
+            )
+    values["desired.service.identity.lastAllocated"] = json.dumps(allocated)
+    write_model(path, values)
+    ctx = aws.Context(tmp_path, dict(target, directory="cde"), services=["datazone"])
+    ctx.verified = True
+
+    transport = partial(datazone_transport, stacks, records)
+    monkeypatch.setattr(ctx, "_call", transport)
+    resources = ctx.model(path).resources
+    results = [
+        dict(item, environment="dev", target="cde", service="datazone")
+        for resource in resources
+        for item in aws.compare_resource(ctx, resource)
+    ]
+    assert len(results) == 60
+    for result in results:
+        assert result["status"] == "identifier", result
+    candidate = proposed_values(aws.load_model(path), results)
+    assert {key: candidate[key] for key in expected} == expected
+    for resource, operation in [
+        (resources[26], "get_connection"),
+        (resources[50], "get_environment_blueprint_configuration"),
+    ]:
+        assert (
+            resource.module.fetch_sdk(ctx, resource, operation)["domainId"]
+            == "dzd-example"
+        )
+    for fault in ("mismatch", "wrong_stack", "duplicate"):
+        bad = aws.Context(tmp_path, ctx.target)
+        bad.verified = True
+        monkeypatch.setattr(bad, "_call", transport)
+        resource = bad.model(path).resources[0]
+        with monkeypatch.context() as changes:
+            if fault == "mismatch":
+                changes.setitem(records["dzd-example|id001"], "Id", "wrong")
+            elif fault == "wrong_stack":
+                changes.setitem(stacks["Resource001"], "StackName", "other")
+            else:
+                changes.setitem(
+                    resource.model.resources[1].spec,
+                    "cfn-logicalId",
+                    "fixed-Resource001",
+                )
+            result = aws.compare_resource(bad, resource)[0]
+            assert (
+                result["status"] == "design_unresolved"
+                and "observationKey" not in result
+            )
+
+    # Publish all confirmed rows through a real scoped Model-only task.
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "config", "user.name", "Fixture")
+    git(tmp_path, "config", "user.email", "fixture@example.invalid")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "baseline")
+    before = raw_model(path)
+    files = {before.locations[key][0].relative_to(tmp_path) for key in expected}
+    declared = "\n".join(f"- `{name}`" for name in (TASK, *sorted(files)))
+    start(
+        tmp_path,
+        TASK,
+        "## Task contract\n- Task type: `design`\n- Task status: `running`\n"
+        "- Workflow: `update`\n- AWS API execution: `forbidden`\n- deploy/apply: `forbidden`\n"
+        "## Required changes\n- [R1] observe\n## Acceptance checks\n- [R1] `exists:project.json`\n"
+        f"## Validation scope\n- `dev/cde/datazone`\n## Modified files\n{declared}\n## Allowed paths\n{declared}\n",
+    )
+    base = ["pull-observed", str(path)]
+    assert model_cli(base) == 0
+    snapshot = tmp_path.parent / (tmp_path.name + "-snapshot.json")
+    snapshot.write_text(capsys.readouterr().out, encoding="utf-8")
+    observations = snapshot.with_suffix(".observations.json")
+    observations.write_text(json.dumps(results), encoding="utf-8")
+    assert (
+        model_cli(
+            [
+                *base,
+                "--snapshot",
+                str(snapshot),
+                "--observations",
+                str(observations),
+                "--task-file",
+                TASK,
+            ]
+        )
+        == 0
+    )
+    assert dict(raw_model(path).authoritative) == {**before.authoritative, **expected}
 
 
 if __name__ == "__main__":

@@ -1806,9 +1806,10 @@ def cloudcontrol_json_and_readonly_boundary_case(case):
             ctx.call("cloudcontrol", operation)
     with pytest.raises(ValueError, match="allowlist"):
         ctx.call("datazone", "delete_domain", identifier="unvalidated-selector")
-    datazone = m.comparator().Context(m.ROOT, target, services=("datazone",))
+    # The IMPORT service contract stays narrow even as comparison gains cross-service reads.
+    datazone = ctx.allowed - {("cloudcontrol", "list_resources"), ("cloudcontrol", "get_resource")}
     TestCase().assertTrue(
-        datazone.allowed
+        datazone
         == {
             ("sts", "get_caller_identity"),
             ("datazone", "get_domain"),
@@ -1818,7 +1819,7 @@ def cloudcontrol_json_and_readonly_boundary_case(case):
     )
     return {
         "jsonErrors": errors,
-        "allowed": [list(api) for api in sorted(datazone.allowed)],
+        "allowed": [list(api) for api in sorted(datazone)],
     }
 
 

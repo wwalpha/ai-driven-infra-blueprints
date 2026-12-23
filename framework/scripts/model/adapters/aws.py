@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from functools import cached_property
 from functools import partial as _bind_framework_callback
 from importlib import import_module
 from pathlib import Path
@@ -29,6 +30,12 @@ from urllib.parse import unquote
 import aws_mapping_compare as _imports_aws_mapping_compare
 import utils.iac_values as _imports_iac_values
 import utils.project_targets as _imports_project_targets
+from aws_read_access import (
+    SENSITIVE,
+    comparison_operations,
+    require_read,
+    safe_payload,
+)
 from contracts.mapping import MAPPING_RESOURCE_TYPE_KEY
 from contracts.model import (
     CFN_LOGICAL_ID_KEY,
@@ -346,11 +353,7 @@ def redacted(value):
         return {
             key: (
                 "[REDACTED]"
-                if re.search(
-                    r"password|token|secretaccesskey|accesskeyid|credentialpair|privatekey|authorization|username",
-                    key,
-                    re.I,
-                )
+                if SENSITIVE.search(re.sub(r"[^a-zA-Z]", "", key))
                 else redacted(item)
             )
             for key, item in value.items()
@@ -373,7 +376,25 @@ def _callback_Context_client_create(self, service, /):
     return self.clients[service]
 
 
+def authorize(ctx, service, operation, inputs):
+    if ctx.import_mode:
+        if (service, operation) not in ctx.allowed or operation in {
+            "get_secret_value",
+            "batch_get_secret_value",
+        }:
+            raise ValueError("API is outside the IMPORT read-only allowlist")
+    else:
+        try:
+            require_read(service, operation, inputs)
+        except ValueError as error:
+            raise Unresolved(str(error)) from None
+    if not ctx.verified and (service, operation) != ("sts", "get_caller_identity"):
+        raise ValueError("AWS account has not been verified")
+
+
 class Context:
+    standalone = False
+
     def __init__(
         self,
         root,
@@ -403,25 +424,25 @@ class Context:
         self.export_boundary = {}
         self.verified = False
         self.services = services
-        self.allowed = {("sts", "get_caller_identity")}
-        if services is None:
-            self.allowed.update(
-                {
-                    ("kms", "describe_key"),
-                    ("cloudformation", "list_exports"),
-                    ("cloudformation", "describe_stacks"),
-                }
-            )
-        for service in SERVICES if services is None else services:
-            if not import_mode or service in SERVICES:
-                self.allowed.update(service_module(service).APIS)
-        if import_mode:
-            self.allowed.update(
-                {("cloudcontrol", "list_resources"), ("cloudcontrol", "get_resource")}
-            )
         self.catalog = DesignSchemaCatalog(self.root)
         self.trace = []
         self._connection = (stable(self.target), id(self.session), id(self.cli_runner))
+
+    @cached_property
+    def import_operations(self):
+        allowed = {
+            ("sts", "get_caller_identity"),
+            ("cloudcontrol", "list_resources"),
+            ("cloudcontrol", "get_resource"),
+        }
+        for service in SERVICES if self.services is None else self.services:
+            if service in SERVICES:
+                allowed.update(service_module(service).APIS)
+        return allowed
+
+    @property
+    def allowed(self):
+        return self.import_operations if self.import_mode else comparison_operations()
 
     def client(self, service):
         create = _bind_framework_callback(
@@ -430,6 +451,8 @@ class Context:
         return self.once(("client", service), create)
 
     def cli(self, service, operation, inputs, paginate=False):
+        self.check_connection()
+        authorize(self, service, operation, inputs)
         command = [
             "aws",
             {"s3": "s3api", "config": "configservice"}.get(service, service),
@@ -479,27 +502,24 @@ class Context:
         response = policy_json(result.stdout)
         if not isinstance(response, dict):
             raise ValueError("AWS CLI response must be a JSON object")
-        return response
+        return response if self.import_mode else safe_payload(response)
 
-    def once(self, key, load):
+    def check_connection(self):
         if (
             stable(self.target),
             id(self.session),
             id(self.cli_runner),
         ) != self._connection:
             raise ValueError("AWS Context connection changed; start a new acquisition")
+
+    def once(self, key, load):
+        self.check_connection()
         with self._cache_lock:
             self.metrics["cache_hits" if key in self._flights else "cache_misses"] += 1
         return load_once(self._cache_lock, self._flights, key, load)
 
     def call(self, service, operation, *, _deadline=None, **inputs):
-        if (service, operation) not in self.allowed or operation in {
-            "get_secret_value",
-            "batch_get_secret_value",
-        }:
-            raise ValueError("API is outside the read-only allowlist")
-        if not self.verified and (service, operation) != ("sts", "get_caller_identity"):
-            raise ValueError("AWS account has not been verified")
+        authorize(self, service, operation, inputs)
         self.trace.append(
             {"api": service + "." + operation, "inputs": redacted(inputs)}
         )
@@ -517,13 +537,7 @@ class Context:
         )
 
     def _call(self, service, operation, *, _deadline=None, **inputs):
-        if (service, operation) not in self.allowed or operation in {
-            "get_secret_value",
-            "batch_get_secret_value",
-        }:
-            raise ValueError("API is outside the read-only allowlist")
-        if not self.verified and (service, operation) != ("sts", "get_caller_identity"):
-            raise ValueError("AWS account has not been verified")
+        authorize(self, service, operation, inputs)
         api = service + "." + operation
         key = (service, operation, stable(inputs))
         if key not in self.cache:
@@ -538,7 +552,7 @@ class Context:
                         getattr(self.client(service), operation), **inputs
                     )
                 )
-                self.cache[key] = (
+                response = (
                     read_api(
                         execution_account(self.target),
                         self.target[AWS_REGION_KEY],
@@ -549,6 +563,11 @@ class Context:
                     if service == "cloudformation" and operation in READ_RATES
                     else send()
                 )
+                self.cache[key] = (
+                    response
+                    if self.import_mode or self.session is None
+                    else safe_payload(response)
+                )
             except Exception as error:
                 self.cache[key] = sdk_error(api, error, key)
         result = self.cache[key]
@@ -557,7 +576,8 @@ class Context:
         return result
 
     def pages(self, service, operation, **inputs):
-        if (service, operation) not in self.allowed or not self.verified:
+        authorize(self, service, operation, inputs)
+        if not self.verified:
             raise ValueError("paginated API is outside verified read-only scope")
         self.trace.append(
             {
@@ -574,6 +594,7 @@ class Context:
         )
 
     def fresh_pages(self, service, operation, **inputs):
+        self.check_connection()
         fresh = Context(
             self.root,
             self.target,
@@ -590,7 +611,8 @@ class Context:
             self.metrics.update(fresh.metrics)
 
     def _pages(self, service, operation, **inputs):
-        if (service, operation) not in self.allowed or not self.verified:
+        authorize(self, service, operation, inputs)
+        if not self.verified:
             raise ValueError("paginated API is outside verified read-only scope")
         key = (service, operation, "pages", stable(inputs))
         api = service + "." + operation
@@ -610,7 +632,7 @@ class Context:
                     and not (service == "cloudformation" and operation in READ_RATES)
                     and (client := self.client(service)).can_paginate(operation)
                 ):
-                    self.cache[key] = (
+                    self.cache[key] = safe_payload(
                         client.get_paginator(operation)
                         .paginate(**inputs)
                         .build_full_result()
@@ -706,6 +728,8 @@ class Context:
         ):
             raise Unresolved(
                 "IMPORT reference is outside selected environment/target/service"
+                if self.import_mode
+                else "reference is outside selected environment/target/service"
             )
         if path not in self.models:
             self.models[path] = Model(self, path)
@@ -719,12 +743,12 @@ class Context:
 
     def require_resource_scope(self, resource):
         if (
-            resource.model.path.parent
-            != self.root
-            / "model"
-            / self.target["environment"]
-            / self.target["directory"]
-        ):
+            not self.import_mode
+            and self.services is not None
+            and resource.model.service not in self.services
+        ) or resource.model.path.parent != self.root / "model" / self.target[
+            "environment"
+        ] / self.target["directory"]:
             raise Unresolved(
                 "producer target context is outside authorized AWS retrieval scope: "
                 + str(resource.model.path)
@@ -811,7 +835,7 @@ class Resource:
             rows,
         )
         self.kind = spec[RESOURCE_TYPE_KEY]
-        if getattr(self.ctx, "import_mode", False) and model.service not in SERVICES:
+        if model.service not in SERVICES:
             self.module = SimpleNamespace(
                 APIS=frozenset(), sensitive=lambda prop: False
             )
@@ -868,32 +892,34 @@ class Resource:
             resource for resource in model.resources if resource.number == number
         )
 
+    def provider_record(self):
+        return _imports_model_importing_inventory.provider_record(self.ctx, self)
+
     def identity(self, mode="id"):
         self.ctx.require_resource_scope(self)
         if self.model.service == "cloudformation-stacks":
             raise Unresolved("resource has no SDK identity mapping")
         mapping, _ = self.ctx.comparison(self.model.service)
         descriptor = mapping.identities.get(self.kind)
-        if not descriptor and self.kind in getattr(
-            self.module, "CLOUDCONTROL_RESOURCE_TYPES", ()
+        if not descriptor and (
+            self.kind in getattr(self.module, "CLOUDCONTROL_RESOURCE_TYPES", ())
+            or (
+                not self.ctx.import_mode
+                and not self.ctx.standalone
+                and any(
+                    g.get("kind") == "cloudcontrol"
+                    and g.get(MAPPING_RESOURCE_TYPE_KEY) == self.kind
+                    for g in getattr(mapping, "getters", {}).values()
+                )
+            )
         ):
             if mode == "arn":
                 raise Unresolved("provider primary identifier cannot supply arn")
-            cloudcontrol_value = _imports_model_importing_inventory.cloudcontrol_value
-            inventory_for = _imports_model_importing_inventory.inventory_for
-            pointer_value = _imports_model_importing_inventory.pointer_value
-            schema = inventory_for(self.ctx).schema(self.kind)
-            getters = [
-                definition
-                for definition in mapping.getters.values()
-                if definition.get("kind") == "cloudcontrol"
-                and definition.get(MAPPING_RESOURCE_TYPE_KEY) == self.kind
-            ]
-            if len(getters) != 1:
-                raise Unresolved("resource has no unique provider identity getter")
-            payload = cloudcontrol_value(self.ctx, self, getters[0])
+            inventory = _imports_model_importing_inventory
+            payload = inventory.provider_record(self.ctx, self)
+            schema = inventory.inventory_for(self.ctx).schema(self.kind)
             components = [
-                pointer_value(payload, pointer)
+                inventory.pointer_value(payload, pointer)
                 for pointer in schema["primaryIdentifier"]
             ]
             if any(not isinstance(value, str) or not value for value in components):
@@ -1169,6 +1195,7 @@ def compare_resource(ctx, resource, *, indexed_rows=None):
         else set()
     )
     for prop, rows in grouped.items():
+        sensitive = resource.module.sensitive(prop) or SENSITIVE.search(prop.rsplit(".", 1)[-1])
         item = {
             "resource": resource.spec.get(RESOURCE_LOGICAL_ID_KEY, resource.number),
             "resourceType": resource.kind,
@@ -1177,7 +1204,7 @@ def compare_resource(ctx, resource, *, indexed_rows=None):
             "modelKeys": ["desired.row." + rid + ".value" for rid, _ in rows],
             "source": source(resource, rows),
             "designValue": "[REDACTED]"
-            if resource.module.sensitive(prop)
+            if sensitive
             else redacted([row["value"] for _, row in rows]),
             "awsValue": None,
             "apis": [],
@@ -1190,6 +1217,9 @@ def compare_resource(ctx, resource, *, indexed_rows=None):
             results.append(
                 {**item, "status": field.classification, "reason": field.reason}
             )
+            continue
+        if sensitive and not resource.module.sensitive(prop):
+            results.append({**item, "status": "sdk_unavailable", "reason": "sensitive field excluded"})
             continue
         if field.norm == "kms_arn":
             item["designValue"] = None
@@ -1561,9 +1591,8 @@ def coverage(root, items):
         service = path.stem
         models.add((target["environment"], target["directory"], service))
         try:
-            module = service_module(service)
             if service == "cloudformation-stacks":
-                property_map, resource_types = {}, (module.STACK_TYPE,)
+                property_map, resource_types = {}, (service_module(service).STACK_TYPE,)
             else:
                 comparison = _imports_aws_mapping_compare.comparison
                 mapping, property_map = comparison(ROOT, service)
@@ -1616,7 +1645,7 @@ def coverage(root, items):
             if service == "cloudformation-stacks":
                 for key in values:
                     if key.startswith("desired."):
-                        classification = module.classify(key)
+                        classification = service_module(service).classify(key)
                         stack_counts[classification] += 1
                         if classification == "unimplemented":
                             problems.append({"service": service, "key": key})
@@ -1756,6 +1785,7 @@ def run(root, items, profile=None, session_factory=None, *, create_only=False):
                 if selected is not None:
                     connection_target["awsProfile"] = selected
                 ctx = Context(root, connection_target, session)
+                ctx.services = {p.stem for t, p in items if (t["environment"], t["directory"]) == connection}
                 ctx.verify()
                 contexts[connection] = ctx
             except Exception as error:
@@ -1784,10 +1814,9 @@ def run(root, items, profile=None, session_factory=None, *, create_only=False):
             )
             continue
         try:
-            module = service_module(path.stem)
             model = ctx.model(path)
             values = (
-                module.compare(ctx, model)
+                service_module(path.stem).compare(ctx, model)
                 if path.stem == "cloudformation-stacks"
                 else [
                     item

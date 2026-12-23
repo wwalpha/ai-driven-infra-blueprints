@@ -345,10 +345,10 @@ def test_glue_athena_sdk_projection(tmp_path, athena, status):
         "AthenaProperties",
         "supported",
     )
-    # Ordinary Compare and the immutable catalog keep their original classification.
+    # Ordinary Compare can read the provider independently of the embedded SDK projection.
     original = comparison(generator.ROOT, "glue")[1][ATHENA_PROP].field
-    assert original.classification == "sdk_unavailable"
-    assert "cloudcontrol.get_resource" in original.reason
+    assert original.classification == "supported"
+    assert original.getter == "provider-glue-connection"
     namespace = generated(source, tmp_path)
     _, _, records = namespace["audit"](snapshot, None, glue_cli(athena))
     item = next(r for r in records if r["propertiesKey"] == ATHENA_PROP)

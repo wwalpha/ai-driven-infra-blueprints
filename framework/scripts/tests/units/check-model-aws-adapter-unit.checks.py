@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Focused checks; test sources define the current verification responsibilities."""
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import aws_mapping_compare as _imports_aws_mapping_compare
+import aws_read_access as access
 import support.check_model_aws_fixtures as _retained_fixture_offline_network
 from model.identity import Resolver
 from model.reference_nodes import parse
@@ -336,7 +338,117 @@ def test_datazone_id_mapping_uses_get_domain(tmp_path):
         )[1]
         == "dzd-found"
     )
-    assert ("cloudcontrol", "get_resource") not in ctx.allowed
+    assert ("cloudcontrol", "get_resource") in ctx.allowed
+    ctx.call.assert_called_once_with("datazone", "get_domain", identifier="dzd-found")
+
+
+def test_cross_service_read_gate(tmp_path):
+    """All entry points reject mutations, credentials and unknown operations before transport."""
+    runner = Mock(return_value=SimpleNamespace(returncode=0, stdout="{}", stderr=""))
+    ctx = m.Context(
+        tmp_path,
+        {"awsRegion": "ap-northeast-1", "awsAccountId": "123456789012"},
+        services=["datazone"],
+        cli_runner=runner,
+    )
+    with pytest.raises(ValueError):
+        ctx.call("ec2", "describe_regions")
+    ctx.verified = True
+    assert ctx.call("ec2", "describe_regions") == {}
+    assert ctx.pages("s3", "list_buckets") == {}
+    for service, operation, args in [
+        ("iam", "attach_role_policy", {}),
+        ("ec2", "run_instances", {}),
+        ("s3", "delete_bucket", {}),
+        ("lambda", "invoke", {}),
+        ("cloudcontrol", "update_resource", {}),
+        ("datazone", "get_unknown_resource", {}),
+        ("ssm", "get_parameter", {}),
+        ("secretsmanager", "batch_get_secret_value", {}),
+        ("ecr", "get_authorization_token", {}),
+        ("sts", "assume_role", {}),
+        ("datazone", "get_connection", {"withSecret": True}),
+        ("glue", "get_connection", {}),
+        ("cloudcontrol", "get_resource", {"RoleArn": "other"}),
+    ]:
+        for call in (ctx.call, ctx.pages, ctx._call, ctx._pages):
+            with pytest.raises(ValueError):
+                call(service, operation, **args)
+        with pytest.raises(ValueError):
+            ctx.cli(service, operation, args)
+    assert runner.call_count == len(ctx.trace) == 2
+    ctx.target["awsRegion"] = "us-west-2"
+    for read in (ctx.call, ctx.fresh_pages):
+        with pytest.raises(ValueError, match="connection changed"):
+            read("ec2", "describe_regions")
+    assert runner.call_count == 2
+
+
+def test_reference_classification(monkeypatch):
+    """An apparent Get must have complete, non-conflicting AWS access annotations."""
+    monkeypatch.setattr(access, "sensitive_operations", lambda: ())
+    flags = dict(
+        IsWrite=False, IsList=False, IsTaggingOnly=False, IsPermissionManagement=False
+    )
+    action = {"Name": "GetThing", "Annotations": {"Properties": flags}}
+    op = {
+        "Name": "GetThing",
+        "SDK": [dict(Package="Boto3", Name="example", Method="get_thing")],
+        "AuthorizedActions": [{"Service": "example", "Name": "GetThing"}],
+    }
+    service = dict(Name="example", Actions=[action], Operations=[op])
+    assert access.compile_reference([service])["example.get_thing"] == "Read"
+    for key in ("IsWrite", "IsTaggingOnly", "IsPermissionManagement"):
+        with monkeypatch.context() as change:
+            change.setitem(flags, key, True)
+            assert access.compile_reference([service])["example.get_thing"] == "Denied"
+            change.delitem(flags, key)
+            assert access.compile_reference([service])["example.get_thing"] == "Denied"
+    op["AuthorizedActions"].append({"Service": "unknown", "Name": "GetThing"})
+    assert access.compile_reference([service])["example.get_thing"] == "Denied"
+
+
+def test_no_secrets_in_cache_or_projection(tmp_path):
+    """Unexpected credentials must be removed even inside serialized provider properties."""
+    secret = "do-not-store"
+    payload = {
+        "Id": "real",
+        "SecretString": secret,
+        "IdToken": secret,
+        "configuration": json.dumps({"client_secret": secret}),
+        "variables": [{"name": "AUTH_TOKEN", "value": secret}],
+        "connectionCredentials": {"password": secret},
+        "nested": [{"accessToken": secret, "PrivateKey": secret}],
+    }
+    runner = Mock(
+        return_value=SimpleNamespace(
+            returncode=0,
+            stderr="",
+            stdout=json.dumps(
+                {
+                    "ResourceDescription": {
+                        "Identifier": "real",
+                        "Properties": json.dumps(payload),
+                    }
+                }
+            ),
+        )
+    )
+    ctx = m.Context(tmp_path, {"awsRegion": "ap-northeast-1"}, cli_runner=runner)
+    ctx.verified = True
+    result = ctx.call(
+        "cloudcontrol",
+        "get_resource",
+        TypeName="AWS::DataZone::Project",
+        Identifier="real",
+    )
+    assert json.loads(result["ResourceDescription"]["Properties"])["Id"] == "real"
+    assert secret not in repr((result, ctx.cache, ctx.trace))
+    with pytest.raises(AttributeError):
+        ctx.allowed.add(("ec2", "run_instances"))
+    with pytest.raises(ValueError):
+        ctx.call("ec2", "run_instances")
+    assert runner.call_count == 1
 
 
 if __name__ == "__main__":

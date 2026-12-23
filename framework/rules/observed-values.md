@@ -9,6 +9,30 @@ replaces the design validation/completion rules below: source and display transa
 are separate, and issues runs only when explicitly requested. Other workflows retain these rules.
 
 
+## AWS comparison reads
+
+For /aws-check and /aws-pull use the shared comparator. Keep the requested environment,
+target, services and resources, configured profile, execution account and region fixed.
+The API service can differ from the Model service. This does not authorize inventory of
+unrelated resources, credentials, IAM changes, AWS mutation, execution or deployment.
+Verify caller identity first. Never work around a denial with a different profile or transport.
+
+The comparator uses the offline [AWS access reference](../scripts/aws_read_access.json)
+and [request checks](../scripts/aws_read_access.py) on single and paginated requests.
+Use AWS Read/List metadata and confirmed request selectors. Reject unknown or conflicting
+metadata, mutation, permission management, execution, sensitive data and unsafe options.
+Do not request secret material, echo raw responses or persist credentials, tokens or signed URLs.
+Report the failed operation and sanitized cause. Missing selectors and failed reads are incomplete.
+
+For a pending CREATE primary identifier, resolve the fixed placement through the same target's
+Stack Model. Confirm the deployed stack name, logical ID, type, stable status and physical ID.
+Use that ID for Cloud Control GetResource. Check the returned type, identifier, ordered schema
+components and known values. List selectors must select exactly one matching record.
+Never save a guessed component, name-only match, ambiguous identity or raw physical ID.
+Only a confirmed Mapping output can enter an existing self-referencing identifier Row.
+Keep snapshot and publication checks, ARN restrictions and separate settings approval.
+The check workflow never saves Model changes. IMPORT and standalone audit scopes remain separate.
+
 ## Identifier lifecycle
 
 [Service Model templates](model-templates.md) defines the authoritative inputs.

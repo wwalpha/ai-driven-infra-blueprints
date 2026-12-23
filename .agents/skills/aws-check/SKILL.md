@@ -19,7 +19,9 @@ The common authority is maintained in the `ai-driven-infra-blueprints` repositor
 ## Scope and execution permission
 
 - Read `AGENTS.md`, [Model authority](../../../framework/rules/model-information.md#model-authority), and [Properties format](../../../framework/rules/model-information.md#properties-format); target only the requested environment/target/service/resource. Use the `project.json` alias as target directory, or `awsAccountId` without an alias. Ask if the scope is unclear; do not expand it by inference.
-- For read-only investigation and chat reporting alone, do not start a repository task; save comparison JSON to a temporary file outside the repository as needed. Execute only list/get/describe-equivalent APIs and caller identity validation authorized by the AWS check request; do not perform AWS mutation.
+- For read-only investigation and chat reporting alone, do not start a repository task; save comparison JSON to a temporary file outside the repository as needed. Follow [AWS comparison reads](../../../framework/rules/observed-values.md#aws-comparison-reads).
+  Use verified cross-service reads only for selected resources. Reject unclassified calls and sensitive payloads.
+  Report pending identifiers with their Stack and provider evidence or the exact failure. Do not change AWS.
 - Use the existing comparator to validate `project.json` `awsProfile`, region, and execution account (`awsExecutionAccountId`, or `awsAccountId` when unspecified). Stop for an explicit profile differing from the configured profile, caller account mismatch, or authentication failure; do not fall back to another profile/account.
 - If issue-list saving/updating is also explicitly requested, before AWS retrieval, record the investigation scope and read-only API permission in a `migration` contract following [issues saving and updating](../issues/SKILL.md#saving-and-updating). Limit Allowed paths/Modified files to this contract and the target issues.md; perform investigation, saving, and final validation under [Validation policy](../../../framework/rules/loop-engineering.md#validation-policy) in the same contract.
 

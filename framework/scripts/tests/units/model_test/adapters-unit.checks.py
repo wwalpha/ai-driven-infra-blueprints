@@ -75,7 +75,7 @@ class SdkErrorTests(unittest.TestCase):
         ]
         runner = Mock(side_effect=replies)
         ctx = m.Context(Path.cwd(), target, cli_runner=runner, services=[])
-        ctx.allowed.add(("cloudformation", "list_exports"))
+        self.assertIn(("cloudformation", "list_exports"), ctx.allowed)
         ctx.verified = True
         with (
             patch("utils.aws.client.time.sleep"),
@@ -98,6 +98,7 @@ class SdkErrorTests(unittest.TestCase):
         target = {"awsAccountId": "123456789012", "awsRegion": "us-east-1"}
 
         ctx = m.Context(Path.cwd(), target, cli_runner=_invalid_utf8_cli, services=[])
+        ctx.verified = True
         with self.assertRaises(UnicodeDecodeError):
             ctx.cli("kms", "describe_key", {})
 
@@ -107,6 +108,7 @@ class SdkErrorTests(unittest.TestCase):
         ctx = m.Context(
             Path.cwd(), target, cli_runner=Mock(return_value=reply), services=[]
         )
+        ctx.verified = True
         self.assertEqual(ctx.cli("s3", "get_bucket_notification_configuration", {}), {})
         with self.assertRaises(ValueError):
             ctx.cli("s3", "get_bucket_replication", {})

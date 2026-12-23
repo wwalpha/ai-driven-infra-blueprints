@@ -17,6 +17,12 @@ to aws-check itself. This workflow uses read-only CREATE acquisition for direct 
 saves and separately approved Model settings updates. Import acquisition/registration remains /import-only. Ordinary /update
 has no AWS acquisition authority. AWS mutation, IaC changes and deploy/apply are forbidden.
 
+Apply [AWS comparison reads](../../rules/observed-values.md#aws-comparison-reads).
+For PENDING_DEPLOY, use the confirmed Stack placement and provider primary identifier.
+Require the exact resource and output Row in the comparator result. Report a missing
+placement, ambiguous selector, inconsistent response, denied API or unavailable selector
+separately from a settings difference. Never persist a raw response or a secret value.
+
 Accept `--environment`, `--target` and comma-separated `--service` names, for example
 `/aws-pull --environment stg --target cde --service s3,iam,kms`.
 Resolve aliases through project.json. Process one service at a time; do not invent mappings.

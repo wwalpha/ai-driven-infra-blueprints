@@ -726,3 +726,24 @@ actual AWS behavior and the LLM's live consent conversation.
 read-only AWS APIs and directly saves confirmed identifier observations. Proposed
 settings changes still show every Before/After and require explicit Human consent per
 service. Both saves are Model-only. See [workflow](framework/prompts/codex/09_aws_pull.md).
+
+### Read-only AWS comparison
+
+[/aws-check](.agents/skills/aws-check/SKILL.md) and /aws-pull share
+[API and identifier checks](framework/rules/observed-values.md#aws-comparison-reads).
+A DataZone project with a pending ID can be located through its declared Stack and
+logical ID. The comparator verifies the Cloud Control response before proposing a value.
+Actual access depends on the configured role. These commands do not grant IAM permissions.
+
+The bundled [operation metadata](framework/scripts/aws_read_access.json) was compiled
+from the [AWS Service Reference](https://docs.aws.amazon.com/service-authorization/latest/reference/service-reference.html)
+on 2026-12-23 with the pinned botocore models. Comparison needs no network lookup of IAM metadata.
+For a Framework refresh, obtain every document linked by the
+[service index](https://servicereference.us-east-1.amazonaws.com/v1/service-list.json)
+in a separate directory. Pass the parsed documents as a list to
+`aws_read_access.compile_reference` and serialize the sorted result as indented JSON (two spaces).
+Review changed classifications and rerun the comparison and audit tests before publication.
+The compiler joins Boto3 methods to IAM actions, using the same service and exact action name
+where AWS omits the operation mapping. It excludes writes, tagging, permission changes,
+data-plane content and sensitive response shapes. Runtime checks also reject unsafe request
+options and operations such as credential issuance. An unrecognized operation stays blocked until reviewed.

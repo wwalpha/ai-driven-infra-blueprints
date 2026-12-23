@@ -9,11 +9,12 @@ import aws_mapping_compare as mapping_compare
 from aws_mapping import readonly
 from aws_mapping_catalog import project
 from contracts.mapping import MAPPING_RESOURCE_TYPE_KEY
-from contracts.model import RESOURCE_LOGICAL_ID_KEY
+from contracts.model import CFN_LOGICAL_ID_KEY, RESOURCE_LOGICAL_ID_KEY
 from contracts.target import AWS_ACCOUNT_ID_KEY, AWS_EXECUTION_ACCOUNT_ID_KEY
 from services.registry import REGISTRY
 from utils.aws_mappings import owners
 from utils.aws_schemas import schemas_for
+from utils.iac_values import cfn_resource_identity
 from utils.json_format import policy_json
 from utils.lazy_definitions import load_once
 from utils.property_path import definition_path
@@ -77,13 +78,70 @@ def cloud_identity_matches(
     )
 
 
+def stack_identifier(ctx, resource, typename):
+    """Resolve the physical ID only through a unique CREATE placement in this target."""
+    unresolved = comparator().Unresolved
+    identity = resource.spec.get(CFN_LOGICAL_ID_KEY)
+    if not identity or resource.spec.get("resourceMode", "CREATE") != "CREATE":
+        raise unresolved(
+            "no confirmed observation or CREATE Stack placement and LogicalResourceId"
+        )
+    if (
+        sum(
+            item.spec.get(CFN_LOGICAL_ID_KEY) == identity
+            for item in resource.model.resources
+        )
+        != 1
+    ):
+        raise unresolved("ambiguous cfn-logicalId in service")
+    placement, logical = cfn_resource_identity(identity)
+    path = resource.model.path.with_name("cloudformation-stacks.properties")
+    try:
+        name = _imports_model_projection.bound_stack_names(path)[placement]
+    except (OSError, KeyError, ValueError):
+        raise unresolved("missing or invalid Stack placement: " + placement) from None
+    detail = ctx.call(
+        "cloudformation",
+        "describe_stack_resource",
+        StackName=name,
+        LogicalResourceId=logical,
+    ).get("StackResourceDetail", {})
+    physical = detail.get("PhysicalResourceId")
+    if (
+        detail.get("StackName") != name
+        or detail.get("LogicalResourceId") != logical
+        or detail.get("ResourceType") != typename
+        or detail.get("ResourceStatus")
+        not in {"CREATE_COMPLETE", "UPDATE_COMPLETE", "IMPORT_COMPLETE"}
+        or not isinstance(physical, str)
+        or not physical.strip()
+        or physical in {"PENDING_DEPLOY", "UNSET", "UNKNOWN"}
+    ):
+        raise unresolved(
+            "unconfirmed Stack resource type, status or physical ID: "
+            + name
+            + "/"
+            + logical
+        )
+    return physical
+
+
+def provider_record(ctx, resource):
+    mapping, _ = ctx.comparison(resource.model.service)
+    getters = [
+        g
+        for g in mapping.getters.values()
+        if g.get("kind") == "cloudcontrol"
+        and g.get(MAPPING_RESOURCE_TYPE_KEY) == resource.kind
+    ]
+    if len(getters) != 1:
+        raise comparator().Unresolved("no unique provider identity getter")
+    return cloudcontrol_value(ctx, resource, getters[0])
+
+
 def cloudcontrol_value(ctx, resource, getter):
     """Read a Mapping provider getter only with a complete, verified selector."""
     ctx.require_resource_scope(resource)
-    if not ctx.import_mode and resource.kind not in getattr(
-        resource.module, "CLOUDCONTROL_RESOURCE_TYPES", ()
-    ):
-        raise ValueError("Cloud Control resource is outside the read-only allowlist")
     if (
         getter.get("service") != "cloudcontrol"
         or getter.get("operation") != "get_resource"
@@ -98,36 +156,75 @@ def cloudcontrol_value(ctx, resource, getter):
         raise ValueError("Cloud Control identifier differs from Schema")
     if "read" not in schema.get("handlers", {}):
         raise comparator().Unresolved("Cloud Control read unsupported")
+    typename = type_name(resource.kind)
     components = []
+    pending = False
     for pointer in getter["identifier"]:
         prop = pointer.removeprefix("/properties/").replace("/", ".")
         current = resource.current(prop)
         if current is None:
             rows = resource.rows_for(prop)
-            if any(
+            if not rows or any(
                 node.logical_id == resource.spec[RESOURCE_LOGICAL_ID_KEY]
                 for _, row in rows
                 for node in nodes(row["value"].strip("`"))
             ):
-                raise comparator().Unresolved(
-                    "provider self identity has no confirmed observation"
-                )
-            current = resource.value(prop)
+                if ctx.import_mode or ctx.standalone:
+                    raise comparator().Unresolved(
+                        "provider self identity has no confirmed observation"
+                    )
+                pending = True
+            else:
+                current = resource.value(prop)
+        if current is not None and (
+            not isinstance(current, str) or not current or "|" in current
+        ):
+            raise comparator().Unresolved(
+                "Cloud Control identifier requires confirmed components"
+            )
         components.append(current)
-    if any(
-        not isinstance(value, str) or not value or "|" in value for value in components
-    ):
-        raise comparator().Unresolved(
-            "Cloud Control identifier requires confirmed components"
-        )
-    ctx.allowed.add(("cloudcontrol", "get_resource"))
+    if not components:
+        raise comparator().Unresolved("missing Cloud Control primary identifier")
+    if pending:
+        identifier = stack_identifier(ctx, resource, typename)
+    else:
+        identifier = "|".join(components)
+    if ctx.import_mode:
+        ctx.allowed.add(("cloudcontrol", "get_resource"))
     response = ctx.call(
-        "cloudcontrol",
-        "get_resource",
-        TypeName=type_name(resource.kind),
-        Identifier="|".join(components),
+        "cloudcontrol", "get_resource", TypeName=typename, Identifier=identifier
     )
-    return properties_json(response["ResourceDescription"]["Properties"])
+    detail = response["ResourceDescription"]
+    properties = properties_json(detail["Properties"])
+    if not ctx.import_mode:
+        if pending and response.get("TypeName") != typename:
+            raise comparator().Unresolved(
+                "Cloud Control response lacks matching TypeName"
+            )
+        if (
+            response.get("TypeName", typename) != typename
+            or detail.get("Identifier", identifier) != identifier
+        ):
+            raise comparator().Unresolved("Cloud Control type or identifier mismatch")
+        if any(
+            known is not None
+            and pointer_value(properties, pointer) not in {None, known}
+            for pointer, known in zip(getter["identifier"], components, strict=True)
+        ):
+            raise comparator().Unresolved(
+                "Cloud Control primary component differs from selector"
+            )
+        if pending and not cloud_identity_matches(
+            identifier,
+            identifier,
+            detail.get("Identifier"),
+            properties,
+            getter["identifier"],
+        ):
+            raise comparator().Unresolved(
+                "Stack physical ID and Cloud Control primary identifier disagree"
+            )
+    return properties
 
 
 def _callback_ImportInventory___new___create(cls, ctx, /):

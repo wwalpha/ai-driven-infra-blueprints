@@ -468,14 +468,8 @@ def check_stack_states(tmp_path):
                 adapter.compare(ctx, model) == results and process.call_count == 1,
                 "Stack response/error cache and classification",
             )
-            check(
-                ctx.allowed
-                == {
-                    ("sts", "get_caller_identity"),
-                    ("cloudformation", "describe_stacks"),
-                },
-                "Stack allowlist isolated",
-            )
+            assert ("cloudformation", "describe_stacks") in ctx.allowed
+            assert ("cloudformation", "delete_stack") not in ctx.allowed
 
 
 def _identity_registry_checks_forbidden(context, selected, getter):
@@ -1439,11 +1433,13 @@ def check_mapping_transforms():
         "S3.Bucket",
         "S3.Bucket.LifecycleConfiguration.Rules[].ExpirationDate",
     )
-    result = m.compare_resource(ctx, blocked)
-    assert result[0]["status"] == "sdk_unavailable" and not result[0]["apis"]
-    assert (
-        ctx.request_count == 1 and ("cloudcontrol", "get_resource") not in ctx.allowed
-    )
+    with patch.object(ctx, "_call", return_value={"ResourceDescription": {
+        "Identifier": "fixture", "Properties": json.dumps({"BucketName": "fixture",
+        "LifecycleConfiguration": {"Rules": [{"ExpirationDate": "fixture"}]}})}}) as provider:
+        result = m.compare_resource(ctx, blocked)
+        assert result[0]["status"] == "match", result
+        provider.assert_called_once_with("cloudcontrol", "get_resource",
+                                        TypeName="AWS::S3::Bucket", Identifier="fixture")
     webhook = checks.FakeResource(
         ctx,
         "codebuild",
