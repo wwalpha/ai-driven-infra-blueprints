@@ -176,7 +176,13 @@ def _property_records(loaded, numbers, fields):
     for number in numbers:
         prefixes.append(f"desired.resource.{number}.")
         for field in fields:
-            matches = [rid for rid, row in rows[number] if row.get("property") == field]
+            names = {
+                row["property"] for _, row in rows[number]
+                if "property" in row and field in (row["property"], row["property"].rsplit(".", 1)[-1])
+            }
+            if len(names) > 1:
+                raise ValueError(f"ambiguous property {field!r} on resource {number}: {sorted(names)}")
+            matches = [rid for rid, row in rows[number] if row.get("property") in names]
             if not matches:
                 raise ValueError(f"resource {number} has no property {field!r}")
             for rid in matches:
@@ -200,8 +206,11 @@ def template_users(root: Path, template: Path):
     """Resolve declared consumers without opening IaC files or scanning unrelated trees."""
     base = Path("infra/cloudformation")
     directory = base / "templates"
+    if template.is_absolute():
+        template = template.relative_to(root)
+    _dependency_model_sources.safe(root, root / template)
     if not template.is_relative_to(directory) or ".." in template.parts or template == directory:
-        raise ValueError("expected a repository-relative infra/cloudformation/templates/... path")
+        raise ValueError("expected a path under repository infra/cloudformation/templates/")
     reads = FileReads()
     result = []
     for scope in _dependency_model_sources.list_models(root, reads):

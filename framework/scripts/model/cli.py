@@ -117,7 +117,7 @@ def main(argv=None):
             )
             projection.add_argument(
                 "--property", action="append", dest="fields", metavar="NAME",
-                help="exact formal property on each selected resource, repeatable",
+                help="formal or unambiguous short property name on each selected resource, repeatable",
             )
         else:
             command.add_argument(
@@ -127,7 +127,7 @@ def main(argv=None):
             command.add_argument("--limit", type=int, help="return a page of locations with total count")
             command.add_argument("--offset", type=int, default=0, help="skip matches with --limit")
     consumers = commands.add_parser(
-        "template-users", help="list declared stack consumers of a repository-relative template"
+        "template-users", help="list declared stack consumers of an in-repository template (relative or absolute)"
     )
     consumers.add_argument("template", type=Path)
     consumers.add_argument("--repository-root", type=Path, default=Path.cwd())

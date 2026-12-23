@@ -16,6 +16,7 @@ import tempfile
 from contextlib import redirect_stderr, redirect_stdout
 from functools import partial as _bind_framework_callback
 
+import task_contract_core as tasks
 import model.files as model_files
 import pytest
 from model.cli import main as cli_main
@@ -60,6 +61,17 @@ def check_template_users(tmp_path, capsys):
     assert cli_main([*args, template]) == 0
     consumers = json.loads(capsys.readouterr().out)
     assert [item["environment"] for item in consumers] == ["preview", "prod"]
+    # Absolute paths inside the repository locate the same consumers without path escapes.
+    assert cli_main([*args, str(tmp_path / template)]) == 0
+    assert json.loads(capsys.readouterr().out) == consumers
+    for bad in (tmp_path.parent / template, tmp_path / template / "../fixture.yaml"):
+        assert cli_main([*args, str(bad)]) == 1
+        assert not capsys.readouterr().out
+    link = tmp_path / "infra"
+    link.symlink_to(tmp_path.parent, target_is_directory=True)
+    assert cli_main([*args, str(tmp_path / template)]) == 1
+    assert not capsys.readouterr().out
+    link.unlink()
     for item in consumers:
         env = item["environment"]
         assert item["parameters"] == f"infra/cloudformation/parameters/{env}/team/fixture.json"
@@ -69,6 +81,67 @@ def check_template_users(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out) == []
     assert cli_main([*args, "../fixture.yaml"]) == 1
     assert not capsys.readouterr().out
+
+
+def check_offline_query_selection(tmp_path, monkeypatch, capsys):
+    """Concurrent ordinary tasks do not select a writer or relax IMPORT or explicit scopes."""
+    monkeypatch.delenv(tasks.SELECTOR, raising=False)
+    _, paths = parameter_fixture(tmp_path)
+    first = tmp_path / "tasks/example.md"
+    second = first.with_name("other.md")
+    second.write_text(first.read_text().replace("example.md", "other.md"))
+    source = str(paths["preview"])
+    args = ["find", source, "EnableDnsSupport", "--property"]
+    before = [path.read_bytes() for path in (first, second)]
+    for command in (
+        args, ["resource", source, "017", "--identity-only"],
+        ["incoming", source, "017"], ["trace", source, "desired.resource.017.logicalId"],
+        ["read", source],
+        ["template-users", "infra/cloudformation/templates/team/fixture.yaml",
+         "--repository-root", str(tmp_path)],
+    ):
+        assert cli_main(command) == 0, capsys.readouterr().err
+        assert json.loads(capsys.readouterr().out)
+    assert before == [path.read_bytes() for path in (first, second)]
+    with pytest.raises(ValueError, match="multiple running"):
+        tasks.task_path(tmp_path)
+    with pytest.raises(ValueError, match="multiple running"):
+        load_model(paths["preview"])
+    monkeypatch.setenv(tasks.SELECTOR, "tasks/missing.md")
+    assert cli_main(args) == 1
+    assert "missing" in capsys.readouterr().err
+    monkeypatch.delenv(tasks.SELECTOR)
+    second.write_text(second.read_text().replace(
+        "## Task contract", "## Task contract\n- Workflow: `import`\n- IMPORT target: `prod/team/vpc`"
+    ))
+    assert cli_main(args) == 1
+    assert "IMPORT" in capsys.readouterr().err
+    monkeypatch.setenv(tasks.SELECTOR, "tasks/other.md")
+    assert cli_main(args) == 1
+    assert "outside selected" in capsys.readouterr().err
+    monkeypatch.setenv(tasks.SELECTOR, "tasks/example.md")
+    assert cli_main(args) == 0
+    assert capsys.readouterr().out
+
+
+def check_ambiguous_short_field(tmp_path, capsys):
+    """Never pool two distinct nested fields merely because they share a leaf name."""
+    _, paths = parameter_fixture(tmp_path)
+    model = paths["preview"]
+    values = dict(load_model(model).authoritative)
+    values["desired.row.017-004.property"] = "EC2.VPC.Outer.Enabled"
+    values["desired.row.017-005.property"] = "EC2.VPC.Other.Enabled"
+    values["desired.row.017-005.value"] = "`false`"
+    values["desired.row.017-005.comment"] = "Other"
+    write_model(model, values)
+    args = ["resource", str(model), "017", "--property"]
+    assert cli_main([*args, "Enabled"]) == 1
+    error = capsys.readouterr().err
+    assert "ambiguous property" in error, error
+    assert cli_main([*args, "EC2.VPC.Other.Enabled"]) == 0
+    records = json.loads(capsys.readouterr().out)
+    assert records["desired.row.017-005.value"][2] == "`false`"
+    assert "desired.row.017-004.value" not in records
 
 
 def check_cli_entrypoints(capsys):
@@ -351,6 +424,11 @@ def check_resource_reading_inputs(tmp_path):
         for option in (("--limit", "0"), ("--offset", "1"), ("--limit", "2", "--offset", "-1")):
             invalid = cli("find", "Description", *option)
             assert invalid.returncode == 1 and not invalid.stdout
+        # A short field resolves to the exact canonical records, preserving their source.
+        short = cli("resource", "001", "--property", "Description")
+        formal = cli("resource", "001", "--property", "KMS.Key.Description")
+        assert short.returncode == formal.returncode == 0
+        assert json.loads(short.stdout) == json.loads(formal.stdout)
         # A projection retains source evidence and observations, excluding sibling aliases.
         compact = cli("resource", "KMS_Key_001", "--property", "KMS.Key.KeyId",
                       "--property", "KMS.Key.Description")

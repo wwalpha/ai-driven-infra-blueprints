@@ -18,6 +18,7 @@ import model.sources as _imports_model_sources
 _scope = ContextVar("model_import_scope", default=None)
 _consumers = ContextVar("model_import_read_consumers", default=None)
 _reference = ContextVar("model_import_reference", default=None)
+_query_catalog = ContextVar("model_query_catalog", default=None)
 _views = ContextVar("model_import_views", default=None)
 
 
@@ -39,11 +40,45 @@ def reference_reader(path):
         _reference.reset(token)
 
 
+@contextmanager
+def offline_query(root):
+    """Allow independent Model inspection only for unselected, non-IMPORT catalogs."""
+    tasks = _imports_task_contract
+    if any(tasks._selector(root)):
+        tasks.task_path(root, required=False)
+        yield
+        return
+    catalog = tasks.contract_snapshot(root)
+    running = [task for task in catalog.tasks if task.status == "running"]
+    if len(running) <= 1:
+        tasks.task_path(root, required=False)
+        yield
+        return
+    for task in running:
+        tasks.validate_contract(root, task.name, task.text, check_paths=False)
+        if "- Workflow: `import`" in tasks.section(task.text, "## Task contract"):
+            raise ValueError("multiple running tasks include IMPORT; select a contract with BLUEPRINT_TASK_FILE")
+    token = _query_catalog.set(catalog)
+    try:
+        yield
+    finally:
+        _query_catalog.reset(token)
+
+
 @task_read_scope(root=_project_root)
 def selected(root, *, contract_file=None):
     root = _imports_model_sources.project_root(root)
     if _scope.get() is not None:
         return _scope.get()
+    catalog = _query_catalog.get()
+    if (
+        catalog is not None
+        and catalog.root == root
+        and contract_file is None
+        and not any(_imports_task_contract._selector(root))
+        and catalog is _imports_task_contract.contract_snapshot(root)
+    ):
+        return None
     cache = scan_cache()
     if cache is None or contract_file is not None:
         return _contract_identity(root, contract_file)

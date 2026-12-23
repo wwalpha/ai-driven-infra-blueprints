@@ -2,11 +2,12 @@
 
 import json
 import sys
+from contextlib import nullcontext
 from dataclasses import asdict
 from pathlib import Path
 
 import task_contract_core as _imports_task_contract
-from task_contract_core import model_operation, selected_task, task_path
+from task_contract_core import model_operation, selected_task
 from utils.file_operations import atomic_files
 from utils.script_loader import module
 from utils.source_reads import FileReads
@@ -15,6 +16,7 @@ import model.dependency_index as dependency_index
 from model import prepare_edit, publish_candidates, publish_edit, render_model
 from model.files import find_page, read_resources, template_users, trace_model
 from model.format import owner, patch, validate_blocks
+from model.importing.scope import offline_query
 from model.identity import COUNTERS, allocate, preserve_allocation
 from model.pull_review import build
 from model.references import incoming as reference_incoming
@@ -183,16 +185,10 @@ def execute(args):
             if args.command in {"list", "index", "template-users"}
             else scope_for(args.model[0] if args.command == "edit" else args.model).root
         )
-        with _imports_task_contract.task_reads(root):
-            if args.command in {
-                "read",
-                "trace",
-                "resource",
-                "find",
-                "render",
-                "incoming",
-            }:
-                task_path(scope_for(args.model).root, required=False)
+        query = args.command in {
+            "read", "trace", "resource", "find", "render", "incoming", "template-users",
+        }
+        with _imports_task_contract.task_reads(root), offline_query(root) if query else nullcontext():
             if args.command == "read":
                 snapshot = load_model(args.model)
                 result = {
@@ -245,7 +241,6 @@ def execute(args):
             elif args.command == "incoming":
                 result = incoming_references(args)
             elif args.command == "template-users":
-                task_path(root, required=False)
                 result = template_users(root, args.template)
             elif args.command == "index":
                 result = {"indexedModels": len(dependency_index.rebuild(root))}
