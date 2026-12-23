@@ -399,7 +399,8 @@ def check_security_group_comparison(tmp_path):
     path = tmp_path / "model/preview/team/security-group.properties"
     target = {"environment": "preview", "directory": "team", "awsRegion": "ap-northeast-1",
               "awsAccountId": "111111111111"}
-    group = {"GroupId": "sg-87654321", "GroupName": "fixture", "VpcId": "vpc-12345678"}
+    group = {"GroupId": "sg-87654321", "GroupName": "fixture", "VpcId": "vpc-12345678",
+             "OwnerId": target["awsAccountId"]}
 
     parent = _sg_ref(kind, "001", "GroupId")
     values = resource_values("001", kind, "parent", "CREATE", [
@@ -436,7 +437,12 @@ def check_security_group_comparison(tmp_path):
     values["desired.service.identity.lastAllocated"] = json.dumps({kind: 18, kind+"Ingress": 16, kind+"Egress": 17})
     write_model(path, values)
     before = path.read_bytes()
+    # Without an override the configured account owns the group. With one,
+    # only the execution account can authorize resolving dependent rules.
     for reverse in (True, False):
+        if not reverse:
+            target = dict(target, awsExecutionAccountId="222222222222")
+            group["OwnerId"] = target["awsExecutionAccountId"]
         ctx = aws.Context(tmp_path, target, services={service})
         ctx.verified = True
         calls = []
@@ -464,6 +470,19 @@ def check_security_group_comparison(tmp_path):
                            **{f"observed.row.{index:03d}-001.value": f"`sgr-{index:08d}`"
                               for index in range(2, 16)}}
         assert path.read_bytes() == before
+    for owner in (None, target["awsAccountId"]):
+        group.pop("OwnerId", None)
+        if owner:
+            group["OwnerId"] = owner
+        ctx = aws.Context(tmp_path, target, services={service})
+        ctx.verified = True
+        calls = []
+        ctx.pages = partial(_sg_pages, calls, group, rules)
+        rule = next(r for r in ctx.model(path).resources if r.kind == kind + "Ingress")
+        results = list(aws.compare_resource(ctx, rule))
+        assert {item["status"] for item in results} == {"design_unresolved"}
+        assert "describe_security_group_rules" not in calls
+
 
 
 def observation(service, kind, attribute, key, value):

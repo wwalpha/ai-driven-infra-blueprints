@@ -4,6 +4,7 @@ import re
 
 from contracts.target import AWS_ACCOUNT_ID_KEY, AWS_REGION_KEY
 from model.adapters.aws import MISSING, AcquisitionError, Unresolved, one, select
+from utils.aws.identity import execution_account
 
 APIS = {("ec2", "describe_security_groups"), ("ec2", "describe_security_group_rules")}
 
@@ -141,8 +142,7 @@ def _group(ctx, r, create):
             raise Unresolved("security group selector mismatch")
     if create and (
         not re.fullmatch(r"sg-[0-9a-f]+", str(record.get("GroupId")))
-        or record.get("OwnerId", ctx.target[AWS_ACCOUNT_ID_KEY])
-        != ctx.target[AWS_ACCOUNT_ID_KEY]
+        or record.get("OwnerId") != execution_account(ctx.target)
     ):
         raise Unresolved("unconfirmed security group identifier or owner")
     return dict(record)
