@@ -162,6 +162,9 @@ def check_direct_and_reference_queries(tmp_path, capsys):
     assert cli_main([*args, "type:EC2.VPC", "--property", ".EnableDnsSupport"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert "desired.row.017-004.value" in result and "desired.row.017-005.value" not in result
+    for selector in ("type:AWS.EC2.VPC", "type:AWS::EC2::VPC"):
+        assert cli_main([*args, selector, "--property", ".EnableDnsSupport"]) == 0
+        assert json.loads(capsys.readouterr().out) == result
     assert cli_main([*args, "type:EC2.Subnet", "--identity-only"]) == 1
     assert "found 2" in capsys.readouterr().err
     assert cli_main([*args, "042", "--property", "VpcId", "--resolve-references"]) == 0

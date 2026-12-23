@@ -130,6 +130,10 @@ def _read_number(resources, selector):
     """Resolve a CloudFormation key only for read projections, never for edits."""
     if selector.startswith("type:"):
         kind = selector[5:]
+        if kind.startswith("AWS::"):
+            kind = kind[5:].replace("::", ".")
+        elif kind.startswith("AWS."):
+            kind = kind[4:]
         ids = [n for n, item in resources.items() if item.get(RESOURCE_TYPE_KEY) == kind]
         if len(ids) != 1:
             raise ValueError(f"expected one resource of type {kind!r}, found {len(ids)}")
