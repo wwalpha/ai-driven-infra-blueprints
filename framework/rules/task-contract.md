@@ -1,6 +1,8 @@
 # Task Contract Rules
 Model correction does not require the old Model to be valid or unchanged. IMPORT Resources may be acquired repeatedly and updated or corrected. Safety is determined by Task change authority, necessary Human consent and the final Model integrity. IMPORT acquisition/registration remains exclusive to `/import`; `/aws-pull` additionally permits read-only comparison of existing CREATE Resources before its approved Model-only Task; ordinary `/update` may correct only the Resources and fields explicitly requested by the Human, without AWS acquisition authority. Dedicated merge/delete/retarget and value-preserving operations retain their own raw-value preservation checks.
 
+Use the common transitions below. For a dedicated operation read its linked section in [Model contracts](task-contract-model.md). Consult [recovery and exclusions](task-contract-recovery.md) only for a correction or an explicit exception.
+
 ## Dedicated import boundary
 
 For `/import`, [IMPORT configuration authority](model-information.md#import-configuration-authority)
@@ -80,8 +82,8 @@ Do not re-register unchanged contracts. Refresh required scope changes through t
 - For independent completion finish requested work, successful final validation under [Validation policy](loop-engineering.md#validation-policy), all Requirement ID Acceptance checks and workflow completion conditions before `task_contract.py --task-file tasks/<task-name>.md --complete`. IMPORT retains its scope, Model and Acceptance checks; contract retention follows Task boundary.
 - For a standalone Task, on a stopping check error suspend only the explicitly selected Task. `## Suspension reason` must name the check, file, concrete error and necessary external log path; keep only the current reason. The loop suspends after all checks finish or children stop, including precheck failures. Staged status changes apply only to the snapshot.
 - For Worktree Skill-managed Tasks, preserve the current Task status, Worktree, branch, contract and changes on check failure; report errors and incomplete checks. Do not automatically suspend, resume or recover. Correct and revalidate only under the existing Task authority and Validation rules. If ownership is uncertain, do not change Task status.
-- For standalone Tasks outside the loop, suspend unresolved stopping errors with `task_contract.py --task-file tasks/<task-name>.md --suspend-reason '<concrete problem>'`. Preserve other contracts/changes; do not repair unrelated failures. Safely resolved operation errors may continue under [Self recovery](#self-recovery).
-- While suspended, do not run generation, deploy or loops. `task_contract.py --task-file tasks/<task-name>.md --resume` performs read-only Scope preflight; success sets running/clears the reason, failure retains status/reason. Autonomous resume requires [Self recovery](#self-recovery); other Human approval boundaries remain. It also refreshes a running Task.
+- For standalone Tasks outside the loop, suspend unresolved stopping errors with `task_contract.py --task-file tasks/<task-name>.md --suspend-reason '<concrete problem>'`. Preserve other contracts/changes; do not repair unrelated failures. Safely resolved operation errors may continue under [Self recovery](task-contract-recovery.md#self-recovery).
+- While suspended, do not run generation, deploy or loops. `task_contract.py --task-file tasks/<task-name>.md --resume` performs read-only Scope preflight; success sets running/clears the reason, failure retains status/reason. Autonomous resume requires [Self recovery](task-contract-recovery.md#self-recovery); other Human approval boundaries remain. It also refreshes a running Task.
 - Read-only calls may select no contract; updates need a selected current contract. Different type/target/Goal means a new Task; saving a chat-only design needs a new `design` Task before writing.
 - Do not change type/phase during retry, start another Task after success, automatically proceed to scenarios after infrastructure changes, or repair failed tests by changing design/IaC or redeploying. Follow [Retry and stop](#retry-and-stop).
 
@@ -96,7 +98,7 @@ If applicability is unknown, read the section before omitting it.
 | Independent Deploy or CloudFormation completion | [Deploy task transitions](#deploy-task-transitions) |
 | Framework-only governance/catalog-maintenance/migration with `framework` Validation scope | [Framework final candidates](#framework-final-candidates) |
 | IMPORT acquisition/publication/completion | [Dedicated import boundary](#dedicated-import-boundary) |
-| Operation/check failure, retry or resume | [Self recovery](#self-recovery) and [Retry and stop](#retry-and-stop) |
+| Operation/check failure, retry or resume | [Self recovery](task-contract-recovery.md#self-recovery) and [Retry and stop](#retry-and-stop) |
 
 ## Issues report publication
 
@@ -196,209 +198,15 @@ Deploy rejects Worktree PR mode. See [Worktree PR publication](../../.agents/ski
 
 ## Model-only IMPORT operation contract
 
-The parent uses Task type design, Workflow update, Model operation import-merge or
-model-delete, running status during editing, and forbidden AWS API execution/deploy/apply.
-Only the canonical operation names import-merge, model-delete, and import-retarget are accepted; unsupported names are rejected.
-Deletion permits explicit CREATE, implicit CREATE, and IMPORT Resources; it does not
-authorize AWS deletion, deploy, apply, or IaC changes. Merge sources remain IMPORT.
-Within merge/delete, transfer/retarget/delete are internal leaves, not new Task types.
-Standalone import-retarget follows its separate contract below.
-Declare exact sources, generated views, permission paths, requirements and Validation scope.
-Do not switch contracts between leaves. The parent alone controls status/completion.
-
-For merge, use nonempty `## Model merge pairs` with JSON object lines containing exactly
-source/destination complete environment/target/service/fixed-ID addresses. Sources and
-destinations must be unique, disjoint and in one service scope; cycles/chains are rejected.
-Optional `## Model reference changes` records contain consumer/field/source/destination,
-plus property for value/document, and pointer only for document. parentReference has neither.
-The consumer remains in the same environment/target, including explicit other services.
-References must match a pair or D→D for a registered destination's derived reevaluation.
-Use complete formal numbered Properties and non-root RFC 6901 scalar-leaf pointers.
-Unknown/missing/duplicate keys, duplicate sections/positions, empty/malformed declarations,
-NaN/Infinity and unconsumed section lines fail closed. Existence, typed
-ownership and operation-position overlap are checked against raw before inputs at final
-validation. Reference-target mismatch, semantic ambiguity and unused reference declarations
-are warnings under [Reference diagnostics](model-information.md#reference-diagnostics). Ordinary Goal prose remains unrestricted.
-
-Declare `## Model delete sources` with one exact address bullet per source. All sources
-remain in the same environment/target; multiple services are permitted. No destination
-resource or merge pairs are allowed. For example:
-
-```md
-## Model delete sources
-- `stg/cde/vpc/001`
-- `stg/cde/vpc/002`
-- `stg/cde/cloudtrail/001`
-```
-
-For deletion, optional Model reference changes use the existing record syntax: source
-must be a deleted producer, destination a retained same-target producer, and consumer a
-retained same-target resource. Optional `Model refactor: value-preserving` plus existing
-Model dependency detach records may coexist only with model-delete. Each detach must
-name a deleted producer and a retained consumer. Register the exact relevant fields;
-unrelated properties/resources, identities and observations remain immutable.
-The normalized delete_sources, source_scopes and scopes are shared by authorization
-and final checks; the normalized operation carries all delete_sources.
-The LLM selects all registered deletions by default or an explicit subset in the
-same environment and target. One parent owns one Worktree. A batch may span multiple
-authorized services and publishes their raw sources in one transaction. References
-owned by Resources in the batch disappear with those owners. Related changes to
-retained consumers require the existing reference change or detach declarations.
-After all batches succeed, the parent generates required views once and invokes
-finalize for the existing final-candidate validation and one merge/cleanup.
-Final resources per service must equal original resources minus declared deletions.
-Every shared-template consumer is checked for preservation; raw repair Definitions may
-be added/rebound only for registered consumers, retaining their fixed Resource/Row maps.
-Reference-only diagnostics remain warnings; unrelated changes and malformed Models fail.
-Incomplete source removals reject finalize before private commit preparation. A failed
-batch rolls back all of its writes and retains earlier successful batches. Failed final validation
-retains the parent and candidate without merge. Explicit same-parent resume/repair and
-revalidation is allowed for deletion; preserve the prior candidate commit rather than
-amending/discarding it. Failed-validation approval cannot bypass deletion final checks.
-`task_contract_core.model_operation` returns an immutable `ModelOperation` or
-`None` when no operation is declared. Its pairs and references contain immutable
-`MergePair` and `ReferenceChange` values, respectively.
-
-Python consumers import contract parsing, shared data types, and the `start` and
-`suspend` transitions from `task_contract_core`, and validation-backed Task transitions
-such as `refresh`, `resume`, and `complete` from `task_contract_runtime`;
-`task_contract.py` remains the Task transition CLI. Validation consumers import
-from `validation.runner` or `validation.loop` rather than their CLI wrappers.
-Import acquisition operations belong to `model.importing.evidence`,
-resource configuration to `model.configuration.resource_configuration`, and
-source write authority to `model.adapters.task.source_write_context`.
-
-Managed worktree intermediate saves enforce running Task/worktree ownership, revision,
-raw registered paths, scope, syntax and input bytes/file sets without requiring expansion
-or complete transfer/deletion. Each batch uses one fresh, one-use context.
-Final validation, independent completion and integration still prove the entire operation
-against versioned before. Rebase integration uses latest base→candidate, not creation start.
-A normal Model-only `/update` declares exactly ``- Task type: `design` ``,
-``- Workflow: `update` ``, ``- AWS API execution: `forbidden` ``, and
-``- deploy/apply: `forbidden` `` (including case and backticks), once each.
-If an existing Task has an invalid declaration, correct its contract in the same
-worktree, refresh and validate it, then retry finalize while keeping it running.
-The normal Model-only finalize accepts running/completed tasks, validates after private
-commit/rebase, then completes only running tasks and merges the exact validated HEAD.
-For ordinary design/update, assess the effective committed and uncommitted Task diff
-against Modified files and Allowed paths; an older lifecycle tip or commit alone does
-not block a linear candidate. Refresh candidate metadata after checking current history
-and scope. Latest-base synchronization retains its conflict and replay verification;
-final validation and the exact candidate/base checks still precede integration.
-No persistent PASS receipt, public skip flag, automatic repair or workflow rollback exists.
+Read [Model-only IMPORT operation contract](task-contract-model.md#model-only-import-operation-contract).
 
 ## Standalone Model reference retarget
 
-Explicit Human `/update` authorization may use a running design Task with
-`Model operation: import-retarget`, forbidden AWS API execution and deploy/apply.
-This independent operation has no merge pairs,
-setting transfer, deletion, producer reevaluation or Subnet association changes.
-Keep every producer/consumer service in Validation scope. Retain naming checks,
-exact Modified files/Allowed paths and managed-worktree ownership.
-It grants no permission to acquire/refresh/replace IMPORT values or to change IaC/AWS.
-Do not disguise a retarget as a merge or combine it with value-preserving refactoring.
-
-```markdown
-## Task contract
-- Task type: `design`
-- Task status: `running`
-- Workflow: `update`
-- Model operation: `import-retarget`
-- AWS API execution: `forbidden`
-- deploy/apply: `forbidden`
-
-## Model reference changes
-- {"consumer":"stg/cde/vpc-endpoint/001","field":"value","property":"EC2.VPCEndpoint.RouteTableIds[1]","source":"stg/cde/vpc/009","destination":"stg/cde/vpc/022"}
-- {"consumer":"stg/cde/vpc-endpoint/001","field":"value","property":"EC2.VPCEndpoint.RouteTableIds[2]","source":"stg/cde/vpc/010","destination":"stg/cde/vpc/023"}
-```
-
-Addresses include environment/target/service/fixed Resource ID; use numbered formal
-Properties from `operation_rows` for repeated rows, never a bare ambiguous array name.
-`field` is `value` or `document`. Document references require a non-root RFC 6901 scalar
-leaf `pointer`; JSON array/object value containers may also supply `pointer` (zero-based
-JSON array indexes). Complete scalar references only: no partial strings, containers,
-wildcards, structural parentReference or rendered-literal substitutions. Unknown/missing
-keys, duplicate/overlapping operation positions and invalid operation Resources/Properties
-stop. Before-producer mismatch, reference type mismatch and unused semantic declarations
-are warnings. Declared operation producers must be distinct existing IMPORT Resources
-in the consumer's environment/target. Producers may
-not also be edited consumers. CREATE consumers retain ordinary design validation.
-
-Save all declared changes through a fresh one-use
-`model.adapters.task.source_write_context` and model.prepare_edit/model.publish_edit.
-Source and view publication are separate. Before retarget publication compare the
-versioned full authority and candidate using fixed producers and saved occurrences.
-Equal names, physical IDs or renderings never establish identity. Preserve undeclared
-values/types/structure, fixed Resource/Row IDs, observations, JSON siblings/array order,
-reference kind/format/Property/label policy and literal string affixes. Preserve refids,
-part names/order/layout, file sets and project bytes. Only the declared occurrence may
-change; context and other producers in the same leaf remain unchanged. No new expression
-language, unbound selector or generic force/skip path is permitted.
-
-Retain Task revision/ownership, complete input snapshot and file sets, publication lock,
-final input comparison before save and per-write journal rollback. Any success/no-op/failure
-consumes the context. Keep concurrent edits on conflict; do not retry automatically.
-Generate required Markdown/JSON separately with existing generation APIs; direct edits of
-generated views are forbidden. Generation does not prove operation completion.
-
-Finalize the running parent using the existing Model-only composition: private commit,
-rebase onto latest local base, one classified read-only final candidate validation of
-base→candidate, completion and ff-only merge of that exact HEAD, then cleanup. The final
-meaning check verifies authorized non-reference preservation and reports reference
-mismatches/unused declarations as warnings; it requires
-neither setting transfer nor source deletion. Independent complete also verifies meaning.
-No failure-approval bypass, automatic regeneration, validation retry, repair or PASS receipt.
-A failed candidate remains retained without merge. IT is governed by the active Human
-scope; this operation does not introduce an IT completion requirement.
+Read [Standalone Model reference retarget](task-contract-model.md#standalone-model-reference-retarget).
 
 ## Value-preserving Model refactor
 
-An explicit dependency detach is a separate ordinary design Task, not a new Model
-operation and never combined with import-merge/import-retarget. Deletion-related detach
-may instead be registered in the same model-delete parent as specified above. Declare:
-
-```markdown
-## Task contract
-- Task type: `design`
-- Task status: `running`
-- Workflow: `update`
-- Model refactor: `value-preserving`
-- AWS API execution: `forbidden`
-- deploy/apply: `forbidden`
-
-## Model dependency detach
-- {"consumer":"stg/cde/service-b/002","producer":"stg/cde/service-a/001","key":"desired.row.002-001.value"}
-```
-
-Use exact fixed Resource addresses and expanded Model keys returned by the read-only
-reference API. Optional `pointer` selects one JSON document scalar leaf (RFC 6901);
-without it, the declaration covers that producer's usages at the entire key. Require
-nonempty, unique, nonoverlapping declarations; reject unknown keys, malformed sections,
-invalid JSON, mixed operations and unconsumed lines. All named Resources must exist.
-Report missing-before, remaining-after and undeclared reference differences as warnings;
-none makes the original Model operation incomplete. Non-reference changes remain prohibited.
-
-Keep ordinary Modified files, Allowed paths, service Validation scope and naming. Include directly changed consumers and their required reference impact scope.
-The guard compares all effective Resource/Property values and types, fixed Resource/Row
-composition, resourceMode/type, anchors/Logical IDs, structural metadata,
-observations and unchanged consumers across those targets/environments. CREATE
-reference changes and structural metadata detach are not authorized by value equality.
-Unresolved references report their cause as warnings. This declaration grants no AWS permission.
-
-Save complete properties candidates through ordinary design
-model.adapters.task.edit_write_context and the public prepare_edit/publish_edit API.
-The shared IMPORT guard verifies before publication; failed comparisons never rewrite
-inputs automatically. Related deletion repairs use their limited source context.
-Generate views with existing
-generation APIs. Keep the Task running and call worktree finalize, which reuses the
-Model-only candidate composition: private commit, latest-base rebase, one read-only
-final loop on base→candidate, completion and ff-only merge of that exact HEAD, cleanup.
-No separate pre-finalize completion/final loop, PASS receipt or new integration engine.
-Failure retains the candidate without merge; a failure-approval flag cannot bypass this
-refactor's final verification. Ordinary design Tasks without this declaration retain
-all existing behavior. Dependency repair/refactor completion is not a prerequisite for
-a separately authorized deletion. A deletion Task may change retained Resources only
-at the positions registered by its related reference and detach declarations.
+Read [Value-preserving Model refactor](task-contract-model.md#value-preserving-model-refactor).
 
 ## Deploy contract permissions
 
@@ -425,63 +233,7 @@ in a read-only Change Validation run.
 
 ## Self recovery
 
-When an operation error is the LLM's own and can be safely resolved within the
-current Task authority, identify the operation and inspect the Git diff, index and
-Task baseline before correcting it. Restore only the LLM's own erroneous changes,
-including unnecessary files; never discard Human or other Task changes. Correct this
-Task's contract omissions or mistakes. Before editing a necessary file, establish that
-it is justified by the current Goal and authority, then register its exact path in
-Modified files and Allowed paths. Do not expand authority merely to make a check pass.
-Validate the contract and actual change scope after repair. If resolved, continue the
-same Task with its existing validation and Acceptance checks.
-
-A standalone task/local loop still suspends on failure. Worktree Skill-managed Task loops preserve the current Task status and stop on failure. For an already suspended standalone Task, inspect the recorded
-reason and current state. Restore the erroneous changes and register each necessary
-file in Modified files and Allowed paths only when justified by the unchanged Task Goal.
-Run `task_contract.py --task-file tasks/<task-name>.md --check-resume-scope` for a
-read-only contract and Git Scope preflight while still suspended. It uses the normal
-Task baseline and scope exceptions, including staged, unstaged and untracked changes;
-it does not perform overall quality validation or AWS operations. Ordinary Validator,
-generation, deploy and loops remain forbidden while suspended. Only when the preflight
-passes, all stopping causes were the LLM's own safely repairable operation errors and
-are resolved, and no other blocking condition remains, the LLM may use the existing
-`--resume` without Human instruction. Resume repeats the preflight and leaves the
-existing status and Suspension reason unchanged if it fails. After resume rerun the
-failed checks before completion, then perform the required final validation and
-Acceptance checks. Keep the same Task type, Goal and target and do not bypass Retry
-limits. A Human approval requirement, AWS or other safety boundary, unresolved check,
-unknown ownership or original content, conflict with another Task or Human change, or
-work beyond the current authority prevents autonomous resumption. Do not infer approval
-from recovery or from a valid contract. No recovery history or approval ledger is recorded.
-
-For a fixed managed CloudFormation Deploy, use
-`task_contract.py --task-file tasks/<task-name>.md --correct-deploy-contract <external-candidate.md>`
-while suspended to add proven missing owner services to Validation scope and omitted
-exact Modified files/Allowed paths. Preserve existing Validation entries. First compare the original
-Human request and the actual fixed contract text; the LLM must establish that each added
-file was necessary to the original requested observation/generation, not new work. The CLI
-checks exact additions against fixed Execution scope, saved execution inputs, existing
-service Models and generated artifacts. Same-target non-owner consumers additionally
-require retained typed reference evidence and explicit Human consent, recorded with
-`--approve-deferred-consumer <environment/target-directory/service>` on this operation.
-Other Target consumers cannot be added. Consumer authority permits only proven reference
-Rows and necessary Views, never arbitrary observations or Desired changes.
-It preserves all other contract content, including type/phase, Goal, environment/Account,
-Stack/Resource Execution scope, Requirements/Acceptance, AWS permissions and delete/replacement consent. It does
-not approve a request or infer Human consent from matching hashes. Other declaration edits
-are outside this narrow correction path.
-
-The fixed text is retained as `deployContract` in the existing managed lifecycle at bind.
-Its presence and matching Task digest are mandatory; missing/inconsistent evidence stops.
-Never restore it from Git history or substitute the current Task text. The candidate is outside the repository and must
-retain the current suspended status/reason. A live contract already containing only those
-same additions is also accepted. See [Deploy correction conditions](cloudformation.md#deploy-contract-correction)
-for progress, locks and interruption handling. Success keeps the Task suspended, retains
-execution evidence and verified pending save candidates, and requires Snapshot validation
-again. Missing fixed Resource evidence, unknown manifests, active requests
-and unresolved Git/failure evidence stop without erasing progress. Then use the ordinary
-`--check-resume-scope` and, only under Self recovery above, `--resume`; rerun failed checks,
-final validation and Acceptance. Correction never runs AWS, clears progress or completes a Task.
+Read [Self recovery](task-contract-recovery.md#self-recovery).
 
 ## Retry and stop
 
@@ -497,45 +249,7 @@ Human review that uniformly stops every deployment after validate/plan is not re
 
 ## Task Acceptance exclusions
 
-Investigate every FAIL against Goal, Required changes, Allowed paths, concrete Model
-differences, the baseline, producer/consumer references and regression risk. Classify
-required corrections, new failures and broken reference contracts as repair-required:
-fix and revalidate to PASS. When unrelated pre-existing Model failure is evidenced,
-the LLM may propose an out-of-task candidate. Unproven relevance remains blocking.
-File paths and fixed scopes alone never establish the LLM judgment.
-
-Present each candidate to the Human with diagnostic ID, Model, Check ID, concrete
-reason, LLM rationale, before/after and producer/consumer evidence, impact and choices:
-approve exclusion for this Task only, include in repair scope, or hold. Do not interpret
-“continue” or “implement” as approval. Partial approval leaves every other FAIL blocking.
-
-Use the existing Task contract and transition CLI; do not create a parallel approval
-store. `validation.acceptance.unchanged_model_evidence(task, failure)` checks baseline
-source/context and reference dependencies, while `candidate(task, dependencies)` binds
-exact Task text, candidate bytes, baseline and dependencies. These eligibility guards
-are conservative: changed Models, affected contracts, changed dependencies, Framework
-regressions, processing failures and incomplete mandatory checks cannot be excluded.
-They never replace the LLM investigation or Human decision.
-
-After explicit Human decision, prepare an external JSON list and execute
-`task_contract.py --task-file tasks/<id>.md --approve-out-of-task-failures <external.json>`.
-Each record contains task, diagnostic_id, reason, check_id, source_path, scope,
-dependencies and candidate; assessment contains task_relevance, before_after,
-producer_consumer, regression, why_outside_task and risk with concrete evidence.
-human_approval contains decision=exclude_this_task_only, the exact diagnostic_id and
-reason, and the Human statement naming that diagnostic ID. Generic permission is
-insufficient. The CLI saves the current decisions under `## Out-of-task FAIL approvals`;
-this is live acceptance authority, not Task history. It preserves other decisions and
-suspension; approval itself neither resumes nor completes a Task.
-
-At completion and before/after rebase, compare current raw failures, Task identity,
-reasons, candidate differences and dependency evidence with each approval. Changed
-cause, target, scope, diff or dependencies requires renewed LLM evaluation and Human
-approval. Approval applies only to this Task and only to Acceptance; never rewrite
-Model, generated Views, Issues or diagnostic FAILs as PASS or warning. Necessary
-Change Validation, affected references, Git/scope/permission/publication and destructive
-change safeguards remain mandatory. A Task can have Acceptance PASS while raw
-Validation remains FAIL; reports must state both and list accepted and unapproved FAILs.
+Read [Task Acceptance exclusions](task-contract-recovery.md#task-acceptance-exclusions).
 
 ## Managed Framework example
 
