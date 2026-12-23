@@ -23,6 +23,8 @@ import sync_runtime
 import sync_views
 import validation.design as design_validation
 import validation.design_tables as design_tables
+from comparison.methods import compare_values
+from comparison.values import desired_value
 from design.array_display import compact_tag_rows, indexed_rows
 from design.catalog import DesignSchemaCatalog
 from design.common import catalog_property_order, cells, subnet_list_items
@@ -48,6 +50,7 @@ from model.validations.identity import validate_resource_identities
 from model.validations.policies import validate_policy_accounts
 from model.validations.schema import validate_required_properties
 from services.config.display import is_import_role_arn
+from services.registry import REGISTRY
 from support.fixture_cases import materialize_files
 from support.model_design_fixtures import (
     ALIGNMENT,
@@ -2770,10 +2773,6 @@ def test_pipeline_action_catalog_order_and_event_target_display():
 
 def test_logs_account_policy_string(tmp_path):
     """Keep the masking JSON as one string through design and IaC comparison."""
-    from comparison.methods import compare_values
-    from comparison.values import desired_value
-    from services.registry import REGISTRY
-
     kind = "Logs.AccountPolicy"
     catalog = DesignSchemaCatalog(ROOT)
     assert catalog.cloudformation_type(kind) == "AWS::Logs::AccountPolicy"
