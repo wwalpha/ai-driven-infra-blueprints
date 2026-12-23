@@ -4,6 +4,13 @@ getters:
   base:
     kind: adapter
     resources: [Logs.LogGroup]
+  provider-logs-accountpolicy:
+    kind: cloudcontrol
+    service: cloudcontrol
+    operation: get_resource
+    result: ResourceDescription.Properties
+    resourceType: Logs.AccountPolicy
+    identifier: [/properties/AccountId, /properties/PolicyType, /properties/PolicyName]
   provider-logs-loggroup:
     kind: cloudcontrol
     service: cloudcontrol
@@ -33,6 +40,38 @@ getters:
     resourceType: Logs.SubscriptionFilter
     identifier: [/properties/FilterName, /properties/LogGroupName]
 resourceTypes:
+  Logs.AccountPolicy:
+    properties:
+      PolicyName:
+        model: {include: true}
+        display: {show: true, name: PolicyName}
+        access: [create-only]
+        aws: {getter: provider-logs-accountpolicy, path: PolicyName, normalize: typed}
+      PolicyType:
+        model: {include: true}
+        display: {show: true, name: PolicyType}
+        access: [create-only]
+        aws: {getter: provider-logs-accountpolicy, path: PolicyType, normalize: typed}
+      PolicyDocument:
+        model: {include: true}
+        display: {show: true, name: PolicyDocument}
+        access: [read-write]
+        aws: {getter: provider-logs-accountpolicy, path: PolicyDocument, normalize: typed}
+      Scope:
+        model: {include: true}
+        display: {show: true, name: Scope}
+        access: [read-write]
+        aws: {getter: provider-logs-accountpolicy, path: Scope, normalize: typed}
+      SelectionCriteria:
+        model: {include: false}
+        display: {show: false, name: SelectionCriteria}
+        access: [read-write]
+        aws: {getter: provider-logs-accountpolicy, path: SelectionCriteria, normalize: typed}
+      AccountId:
+        model: {include: false}
+        display: {show: false, name: AccountId}
+        access: [read-only]
+        aws: {getter: provider-logs-accountpolicy, path: AccountId, normalize: typed}
   Logs.LogGroup:
     identity:
       getter: base

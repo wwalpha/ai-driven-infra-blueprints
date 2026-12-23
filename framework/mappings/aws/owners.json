@@ -124,6 +124,7 @@
   "Lambda.EventSourceMapping": "lambda",
   "Lambda.Function": "lambda",
   "Lambda.Permission": "lambda",
+  "Logs.AccountPolicy": "cloudwatch-logs",
   "Logs.LogGroup": "cloudwatch-logs",
   "Logs.MetricFilter": "cloudwatch-logs",
   "Logs.ResourcePolicy": "cloudwatch-logs",

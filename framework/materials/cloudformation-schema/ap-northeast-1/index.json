@@ -126,6 +126,7 @@
     "AWS::Lambda::EventSourceMapping": "aws-lambda-eventsourcemapping.json",
     "AWS::Lambda::Function": "aws-lambda-function.json",
     "AWS::Lambda::Permission": "aws-lambda-permission.json",
+    "AWS::Logs::AccountPolicy": "aws-logs-accountpolicy.json",
     "AWS::Logs::LogGroup": "aws-logs-loggroup.json",
     "AWS::Logs::MetricFilter": "aws-logs-metricfilter.json",
     "AWS::Logs::ResourcePolicy": "aws-logs-resourcepolicy.json",

@@ -2768,5 +2768,72 @@ def test_pipeline_action_catalog_order_and_event_target_display():
     ]
 
 
+def test_logs_account_policy_string(tmp_path):
+    """Keep the masking JSON as one string through design and IaC comparison."""
+    from comparison.methods import compare_values
+    from comparison.values import desired_value
+    from services.registry import REGISTRY
+
+    kind = "Logs.AccountPolicy"
+    catalog = DesignSchemaCatalog(ROOT)
+    assert catalog.cloudformation_type(kind) == "AWS::Logs::AccountPolicy"
+    assert catalog.property_schema(kind, "PolicyDocument")["type"] == "string"
+    identifiers = [
+        "arn:aws:dataprotection::aws:data-identifier/" + name
+        for name in (
+            "CreditCardNumber",
+            "CreditCardExpiration",
+            "CreditCardSecurityCode",
+        )
+    ]
+    document = json.dumps(
+        {
+            "Name": "mask-cards",
+            "Version": "2021-06-01",
+            "Statement": [
+                {"Sid": sid, "DataIdentifier": identifiers, "Operation": operation}
+                for sid, operation in (
+                    ("audit", {"Audit": {"FindingsDestination": {}}}),
+                    ("mask", {"Deidentify": {"MaskConfig": {}}}),
+                )
+            ],
+        },
+        separators=(",", ":"),
+    )
+    fields = [
+        ("PolicyName", "`mask-cards`", "ポリシー名"),
+        ("PolicyType", "`DATA_PROTECTION_POLICY`", "種類"),
+        ("PolicyDocument", f"`{document}`", "マスキング設定"),
+        ("Scope", "`ALL`", "対象範囲"),
+    ]
+    path = tmp_path / "docs/designs/dev/team/cloudwatch-logs.md"
+    for rows in (fields, fields[:-1]):
+        values = model("cloudwatch-logs", kind, "mask-cards", rows)
+        assert validate_required_properties(values, ROOT) == []
+        markdown = markdown_for(path, values, ROOT)
+        rendered = markdown.split("```json", 1)[1].split("```", 1)[0]
+        assert json.loads(rendered) == json.loads(document)
+    desired = desired_value(
+        "cloudwatch-logs",
+        dict(entries(values, "desired.row."))["001-003"],
+        kind,
+        local_comparison=True,
+        desired_reference=None,
+        property_schema=catalog.property_schema,
+        evaluate=None,
+        model_path=path,
+        catalog=catalog,
+    ).require_value()
+    assert desired == document
+    rules = REGISTRY.require_comparison(kind)
+    for actual in (
+        document,
+        document.replace("mask-cards", "other"),
+        json.loads(document),
+    ):
+        result = compare_values(desired, actual, "PolicyDocument", rules=rules)
+        assert result.equal is (actual == document)
+
+
 if __name__ == "__main__":
     raise SystemExit(run(__file__))

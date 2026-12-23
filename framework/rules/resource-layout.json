@@ -151,6 +151,7 @@
     "parent": "Lambda.Function",
     "parentProperty": "FunctionName"
   },
+  "Logs.AccountPolicy": "independent",
   "Logs.LogGroup": "independent",
   "Logs.MetricFilter": "independent",
   "Logs.ResourcePolicy": "independent",

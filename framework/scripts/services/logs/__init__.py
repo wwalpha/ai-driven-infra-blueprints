@@ -16,6 +16,7 @@ def load_display() -> DisplayExtension:
 DECLARATION = ServiceDeclaration(
     "logs",
     (
+        "Logs.AccountPolicy",
         "Logs.LogGroup",
         "Logs.MetricFilter",
         "Logs.ResourcePolicy",

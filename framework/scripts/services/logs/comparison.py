@@ -9,6 +9,15 @@ from comparison.methods import REFERENCE, properties
 from .references import REFERENCES
 
 RULES = {
+    "Logs.AccountPolicy": properties(
+        scalars="""
+            PolicyName
+            PolicyType
+            PolicyDocument
+            Scope
+            SelectionCriteria
+        """,
+    ),
     "Logs.LogGroup": properties(
         objects="""
             DataProtectionPolicy
