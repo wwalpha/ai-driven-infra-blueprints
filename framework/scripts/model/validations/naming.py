@@ -4,19 +4,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from importlib import import_module
 from pathlib import Path
 from types import MappingProxyType, SimpleNamespace
 
-import design.layout as _dependency_design_layout
-import design.layout as _imports_design_layout
 from contracts.model import (
     RESOURCE_MODE_CREATE,
     RESOURCE_MODE_IMPORT,
     RESOURCE_TYPE_KEY,
-)
-from design.catalog import (
-    DesignSchemaCatalog,
-    selected_properties,
 )
 from services.registry import REGISTRY
 from utils.aws_catalogs import catalog_outputs
@@ -26,7 +21,6 @@ from validation.diagnostics import InputValidationError
 from validation.findings import Findings
 
 from model.core import literal
-from model.projection import design_target, resource_rows
 
 FIFO_PROPERTIES = REGISTRY.design_tables.get("FIFO_PROPERTIES", {})
 NAMING_EXEMPT_PROPERTIES = REGISTRY.design_tables.get(
@@ -184,7 +178,7 @@ def naming_coverage_errors(
     if mode == RESOURCE_MODE_IMPORT:
         return []
     targets = naming_targets(root, kind.partition(".")[0])
-    expected = selected & set(_dependency_design_layout.resource_name_fields(kind))
+    expected = selected & set(import_module("design.layout").resource_name_fields(kind))
     expected.update(
         field
         for field in selected
@@ -208,7 +202,7 @@ def design_naming_errors(
     selected = (
         {"StackName"}
         if kind == "CloudFormation.Stack"
-        else set(selected_properties(root, kind))
+        else set(import_module("design.catalog").selected_properties(root, kind))
     )
     if not selected:
         raise ValueError(f"catalog resource type missing: {kind}")
@@ -228,7 +222,7 @@ def design_naming_errors(
 
 def resolve_target_suffix(view: Path, root: Path) -> str | None:
     """対象ターゲットを解決し、設定された suffix を返す。"""
-    target = design_target(view, root)
+    target = import_module("model.projection").design_target(view, root)
     if not target:
         raise InputValidationError(f"IAM RoleName target cannot be resolved: {view}")
     return target.get("suffix")
@@ -274,8 +268,8 @@ def naming_errors(
             or "{{" in value
         ):
             return [f"{kind}.{field} must be confirmed and non-empty"]
-    catalog = DesignSchemaCatalog(root)
-    for field in _imports_design_layout.configured_name_fields(root, kind):
+    catalog = import_module("design.catalog").DesignSchemaCatalog(root)
+    for field in import_module("design.layout").configured_name_fields(root, kind):
         for row in rows:
             if row[1].removeprefix(kind + ".") == field:
                 try:
@@ -316,7 +310,7 @@ def naming_errors(
         root,
         kind,
         selected,
-        _dependency_design_layout.resource_display_name(kind, tag_rows, root=root)
+        import_module("design.layout").resource_display_name(kind, tag_rows, root=root)
         is not None,
         mode,
     )
@@ -330,7 +324,7 @@ def _callback_check_model_inputs_names(
     /,
 ) -> None:
     """対象 Resource の名前を共通ルールで検証し、診断を集約する。"""
-    rows = resource_rows(
+    rows = import_module("model.projection").resource_rows(
         values,
         _state_check_model_inputs_337.identity,
         _state_check_model_inputs_337.resource[RESOURCE_TYPE_KEY],
@@ -340,7 +334,9 @@ def _callback_check_model_inputs_names(
         definitions,
         _state_check_model_inputs_337.resource[RESOURCE_TYPE_KEY],
         rows,
-        _dependency_design_layout.resource_mode(_state_check_model_inputs_337.resource),
+        import_module("design.layout").resource_mode(
+            _state_check_model_inputs_337.resource
+        ),
         _state_check_model_inputs_337.view,
         findings.canonical_root,
     ):

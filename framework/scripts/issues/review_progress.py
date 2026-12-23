@@ -6,7 +6,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from model.sources import publication_lock
+from model.locking import publication_lock
 from utils.file_operations import atomic_replace_file
 from utils.json_format import exact, fingerprint, strict_json
 

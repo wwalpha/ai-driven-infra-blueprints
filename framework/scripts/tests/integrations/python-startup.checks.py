@@ -131,6 +131,16 @@ assert not unexpected, f'Reference startup imported unrelated modules: {unexpect
     )
 
 
+def check_review_startup_avoids_model_read_and_render_dependencies():
+    code = """
+import_modules(("issues.review_cli",))
+for name in ("model.sources", "model.references", "model.projection", "design.layout", "issues.runner"):
+    if name in sys.modules:
+        failures.append(f"Unexpected Review startup dependency: {name}")
+"""
+    assert_startup(run_python("-c", IMPORTS + code + FINISH, str(SCRIPTS), cwd=SCRIPTS))
+
+
 def check_local_imports_without_sdk():
     code = """
 import importlib.abc

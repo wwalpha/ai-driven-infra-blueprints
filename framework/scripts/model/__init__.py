@@ -1,19 +1,21 @@
 """Public Model API. The caller supplies read and authorized publication contexts."""
 
+from importlib import import_module
+
 from contracts.model import key_kind as key_kind
 from contracts.model import key_parts as key_parts
 from contracts.model import row_has_resource_prefix as row_has_resource_prefix
 from contracts.model import row_resource as row_resource
 from utils.script_loader import module
 
-import model.sources as _sources
-from model.sources import list_models as list_models
-from model.sources import load_model as load_model
-
-invocation_reads = _sources._invocation_reads
-load_model_in_session = _sources._load_model
-read_source_in_session = _sources._read_source_snapshot
-publish_generated_views = _sources.publish_generated_views
+_SOURCE_EXPORTS = {
+    "list_models": "list_models",
+    "load_model": "load_model",
+    "invocation_reads": "_invocation_reads",
+    "load_model_in_session": "_load_model",
+    "read_source_in_session": "_read_source_snapshot",
+    "publish_generated_views": "publish_generated_views",
+}
 
 
 def prepare_edit(snapshot, candidate, policy):
@@ -49,6 +51,10 @@ def publish_candidates(candidates, context):
 
 
 def __getattr__(name):
+    if name == "sources":
+        return import_module("model.sources")
+    if name in _SOURCE_EXPORTS:
+        return getattr(import_module("model.sources"), _SOURCE_EXPORTS[name])
     if name == "ModelView":
         return module("model/view.py", "model.view").ModelView
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

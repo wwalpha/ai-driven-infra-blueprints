@@ -5,10 +5,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import os
 import re
-import tempfile
-import threading
+import tempfile as tempfile
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
@@ -21,7 +19,6 @@ import generation_inputs
 import sync_files
 import task_contract_core as task_contract
 from contracts.repository import DESIGNS_DIRECTORY, PROJECT_FILENAME
-from sync_progress import phase, thread_lock
 from utils.file_operations import atomic_replace_file
 from utils.input_cache import (
     input_is_symlink,
@@ -46,15 +43,9 @@ import model.importing.scope as _imports_model_importing_scope
 import model.references as _imports_model_references
 from model.core import SnapshotValues
 from model.format import FORMAT, INDEX, PART, Document, parse, validate_blocks
+from model.locking import held_journal
+from model.locking import publication_lock as publication_lock
 
-if os.name == "nt":
-    import msvcrt
-else:
-    import fcntl
-
-_locks = {}
-_guard = threading.Lock()
-_local = threading.local()
 _session = ContextVar("model_session_reads", default=None)
 
 
@@ -146,106 +137,46 @@ def safe(root: Path, path: Path) -> None:
         raise ValueError("unsafe Model source path: " + str(path))
 
 
-@contextmanager
-def publication_lock(
-    root: Path,
-    *,
-    read_only: bool = False,
-    recovery_check: Callable[[JsonObject], None] | None = None,
-    import_recovery: bool = False,
-) -> Iterator[Path]:
-    """OS releases the lock on process exit; restore an interrupted batch before reads."""
-    key = str(root.resolve())
-    with _guard:
-        lock = _locks.setdefault(key, threading.RLock())
-    with thread_lock(lock):
-        depths = getattr(_local, "depths", {})
-        _local.depths = depths
-        if key in depths:
-            yield depths[key]
-            return
-        directory = Path(tempfile.gettempdir()) / "blueprint-model-publication"
-        directory.mkdir(parents=True, exist_ok=True)
-        name = hashlib.sha256(key.encode()).hexdigest()
-        journal = directory / (name + ".json")
-        with (directory / (name + ".lock")).open("a+b") as stream:
-            if os.name == "nt":
-                stream.seek(0)
-                stream.write(b"0")
-                stream.flush()
-                stream.seek(0)
-                try:
-                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-                except OSError:
-                    with phase("publication-lock", status="lock-wait"):
-                        msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
-            else:
-                try:
-                    fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    with phase("publication-lock", status="lock-wait"):
-                        fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
-            depths[key] = journal
-            try:
-                if journal.is_file():
-                    if read_only:
-                        raise ValueError(
-                            "pending Model publication recovery; read-only analysis stopped"
-                        )
-                    record = json_read(journal.read_text(encoding="utf-8"))
-                    exact(
-                        record,
-                        {
-                            "root",
-                            "originals",
-                            *({"importOwner"} if "importOwner" in record else set()),
-                            *(
-                                {"dependencyIndex"}
-                                if "dependencyIndex" in record
-                                else set()
-                            ),
-                        },
-                        "publication journal",
-                    )
-                    if record["root"] != key:
-                        raise ValueError("publication journal root mismatch")
-                    if "importOwner" in record and (
-                        not import_recovery or recovery_check is None
-                    ):
-                        raise ValueError(
-                            "pending Import transaction requires authorized recovery"
-                        )
-                    if recovery_check is not None:
-                        recovery_check(record)
-                    originals = {}
-                    for relative, data in record["originals"].items():
-                        candidate = root / relative
-                        if Path(relative).is_absolute() or ".." in Path(relative).parts:
-                            raise ValueError("unsafe publication journal")
-                        safe(root, candidate)
-                        originals[candidate] = (
-                            None
-                            if data is None
-                            else base64.b64decode(data, validate=True)
-                        )
-                    originals.update(_index_original(root, record))
-                    sync_files.restore_files(originals)
-                    shared = session_reads(root)
-                    if shared is not None and "dependencyIndex" in record:
-                        shared.dependency_index = None
-                        shared.index_checks.clear()
-                    _restore_index_revisions(root, record, originals)
-                    if memo_table() is not None:
-                        memo_table().clear()
-                    journal.unlink()
-                yield journal
-            finally:
-                del depths[key]
-                if os.name == "nt":
-                    stream.seek(0)
-                    msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
-                else:
-                    fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+def _recover_publication(root, journal, recovery_check, import_recovery):
+    """Restore a pending transaction while holding its publication lock."""
+    if held_journal(root) != journal:
+        raise ValueError("publication recovery requires the active journal")
+    record = json_read(journal.read_text(encoding="utf-8"))
+    exact(
+        record,
+        {
+            "root",
+            "originals",
+            *({"importOwner"} if "importOwner" in record else set()),
+            *({"dependencyIndex"} if "dependencyIndex" in record else set()),
+        },
+        "publication journal",
+    )
+    if record["root"] != str(root.resolve()):
+        raise ValueError("publication journal root mismatch")
+    if "importOwner" in record and (not import_recovery or recovery_check is None):
+        raise ValueError("pending Import transaction requires authorized recovery")
+    if recovery_check is not None:
+        recovery_check(record)
+    originals = {}
+    for relative, data in record["originals"].items():
+        candidate = root / relative
+        if Path(relative).is_absolute() or ".." in Path(relative).parts:
+            raise ValueError("unsafe publication journal")
+        safe(root, candidate)
+        originals[candidate] = (
+            None if data is None else base64.b64decode(data, validate=True)
+        )
+    originals.update(_index_original(root, record))
+    sync_files.restore_files(originals)
+    shared = session_reads(root)
+    if shared is not None and "dependencyIndex" in record:
+        shared.dependency_index = None
+        shared.index_checks.clear()
+    _restore_index_revisions(root, record, originals)
+    if memo_table() is not None:
+        memo_table().clear()
+    journal.unlink()
 
 
 def _index_original(root, record):
@@ -358,10 +289,7 @@ def publish_generated_views(
     paths = set(output) | set(obsolete)
     if set(originals) != paths:
         raise ValueError("generated publication originals do not match outputs")
-    if (
-        journal is None
-        or getattr(_local, "depths", {}).get(str(root.resolve())) != journal
-    ):
+    if journal is None or held_journal(root) != journal:
         raise ValueError("generated publication requires publication lock")
     for path in paths:
         safe(root, path)
