@@ -16,9 +16,9 @@ import tempfile
 from contextlib import redirect_stderr, redirect_stdout
 from functools import partial as _bind_framework_callback
 
-import task_contract_core as tasks
 import model.files as model_files
 import pytest
+import task_contract_core as tasks
 from model.cli import main as cli_main
 from model.files import load_model, resource_keys
 from model.format import FORMAT, INDEX, owner, serialize, split

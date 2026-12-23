@@ -16,8 +16,8 @@ import model.dependency_index as dependency_index
 from model import prepare_edit, publish_candidates, publish_edit, render_model
 from model.files import find_page, read_resources, template_users, trace_model
 from model.format import owner, patch, validate_blocks
-from model.importing.scope import offline_query
 from model.identity import COUNTERS, allocate, preserve_allocation
+from model.importing.scope import offline_query
 from model.pull_review import build
 from model.references import incoming as reference_incoming
 from model.references import incoming_many
