@@ -87,12 +87,10 @@ def check_scan_review_export_save_and_local_loop(tmp_path):
         )
         assert result.returncode == 0, (result.stdout, result.stderr)
         assert "PASS" in result.stdout
-    multiple_target_naming_scan_review_save(tmp_path / "multiple")
 
 
-def multiple_target_naming_scan_review_save(tmp_path):
+def check_multiple_target_naming_scan_review_save(tmp_path):
     check = TestCase()
-    tmp_path.mkdir()
     root = tmp_path / "repository"
     fixture(root, services=["s3"])
     project_path = root / "project.json"
@@ -397,22 +395,17 @@ def check_scan_automatic_pass_resume_review_export_save(tmp_path):
     snapshot = json.loads(review_snapshot(data, exported).data)
     assert set(snapshot["automatically_reviewed_names"]) == {n["id"] for n in automatic}
     assert len(snapshot["naming"]["names"]) == len(data["naming"]["names"])
+    source = next(n for n in automatic if n["service"] == "cloudwatch-logs")
+    verify_automatic_names(tmp_path / "automatic", data["naming_context"], source)
 
 
-def check_100_automatic_names_excluded_from_review_payload(tmp_path):
-    root = tmp_path / "repository"
-    fixture(root, services=["cloudwatch-logs"])
-    data = scan(
-        root,
-        "dev",
-        "123456789012",
-        ["cloudformation-stacks", "cloudwatch-logs"],
-        jobs=1,
+def verify_automatic_names(tmp_path, context, source):
+    tmp_path.mkdir()
+    # Reuse only Scan naming evidence. Keep SQS confirmations and progress separate.
+    data = snapshot_artifact(tmp_path / "repository", services=["cloudwatch-logs"])
+    data["naming_context"] = dict(
+        context, target_context=dict(context["target_context"])
     )
-    source = next(
-        n for n in data["naming"]["names"] if n["service"] == "cloudwatch-logs"
-    )
-    data["naming"]["names"] = []
     for i in range(100):
         name = dict(
             source,
@@ -450,7 +443,7 @@ def check_100_automatic_names_excluded_from_review_payload(tmp_path):
 
 def check_paged_review_cli_roundtrip(tmp_path):
     data = snapshot_artifact(tmp_path / "repository")
-    data["naming_context"]["review_policy"] = "確認🙂" * 12000
+    data["naming_context"]["review_policy"] = "確認🙂" * 4000
     stamp_naming_scan(data)
     review = controller(tmp_path, data)
     review.initialize()
@@ -465,6 +458,7 @@ def check_paged_review_cli_roundtrip(tmp_path):
         "--batch-id",
         batch["batch_id"],
     )
+    assert batch["page_count"] > 1
     pieces = []
     for index in range(batch["page_count"]):
         result = cli(review, "page", *common, "--page-index", str(index))
