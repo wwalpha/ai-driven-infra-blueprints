@@ -150,6 +150,63 @@ def check_ambiguous_short_field(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out) == records
 
 
+def check_direct_and_reference_queries(tmp_path, capsys):
+    _, paths = parameter_fixture(tmp_path)
+    path = paths["preview"]
+    values = dict(load_model(path).authoritative)
+    values["desired.row.017-005.property"] = "EC2.VPC.Nested.EnableDnsSupport"
+    values["desired.row.017-005.value"] = "`false`"
+    values["desired.row.017-005.comment"] = "Nested"
+    write_model(path, values)
+    args = ["resource", str(path)]
+    assert cli_main([*args, "type:EC2.VPC", "--property", ".EnableDnsSupport"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert "desired.row.017-004.value" in result and "desired.row.017-005.value" not in result
+    assert cli_main([*args, "type:EC2.Subnet", "--identity-only"]) == 1
+    assert "found 2" in capsys.readouterr().err
+    assert cli_main([*args, "042", "--property", "VpcId", "--resolve-references"]) == 0
+    producer = json.loads(capsys.readouterr().out)["targets"]["EC2_VPC_017"]
+    assert producer["number"] == "017" and producer["model"] == "model/preview/team/vpc.properties"
+
+
+def check_scoped_comparison(tmp_path, capsys):
+    _, paths = parameter_fixture(tmp_path)
+    base = tmp_path / "infra/cloudformation"
+    template = base / "templates/team/fixture.yaml"
+    template.parent.mkdir(parents=True)
+    text = """Parameters:
+  Network:
+    Type: String
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref Network
+      EnableDnsSupport: true
+"""
+    template.write_text(text)
+    for env, path in paths.items():
+        values = dict(load_model(path).authoritative)
+        values["desired.resource.017.cfn-logicalId"] = "fixture-Vpc"
+        write_model(path, values)
+        params = base / "parameters" / env / "team/fixture.json"
+        params.parent.mkdir(parents=True)
+        params.write_text(json.dumps([{"ParameterKey": "Network", "ParameterValue": env}]))
+    args = ["resource", str(paths["preview"]), "cfn:Vpc", "--property", "CidrBlock",
+            "--property", "EnableDnsSupport", "--compare"]
+    assert cli_main([*args, "../prod"]) == 1
+    assert not capsys.readouterr().out
+    assert cli_main([*args, "prod"]) == 0, capsys.readouterr().err
+    result = json.loads(capsys.readouterr().out)
+    for env, entry in result["environments"].items():
+        assert entry["fields"]["EC2.VPC.CidrBlock"]["iac"]["value"] == env
+        assert entry["fields"]["EC2.VPC.EnableDnsSupport"]["iac"]["value"] is True
+    assert len(result["consumers"]["infra/cloudformation/templates/team/fixture.yaml"]) == 2
+    template.write_text(text.replace("Type: String", "Type: String\n    NoEcho: true"))
+    assert cli_main([*args, "prod"]) == 1
+    assert "protected" in capsys.readouterr().err
+
+
 def check_cli_entrypoints(capsys):
     with pytest.raises(SystemExit) as result:
         cli_main(["--help"])

@@ -110,7 +110,10 @@ def main(argv=None):
         command.add_argument("model", type=Path)
         command.add_argument("selector", nargs="+" if name == "resource" else None)
         if name == "resource":
-            command.description = "Select by entry number, typed logicalId or cfn:<exact-Resources-key>."
+            command.description = "Select by entry number, typed logicalId, cfn:<exact-Resources-key> or type:<unique-resource-type>."
+            mode = command.add_mutually_exclusive_group()
+            mode.add_argument("--compare", metavar="ENV", help="read Model and CloudFormation evidence in both environments")
+            mode.add_argument("--resolve-references", action="store_true", help="include target identities for selected fields")
             projection = command.add_mutually_exclusive_group()
             projection.add_argument(
                 "--identity-only", action="store_true",
@@ -118,7 +121,7 @@ def main(argv=None):
             )
             projection.add_argument(
                 "--property", action="append", dest="fields", metavar="NAME",
-                help="formal or unambiguous short property name on each selected resource, repeatable",
+                help="formal path, unique short name or .Field for a direct property, repeatable",
             )
         else:
             command.add_argument(

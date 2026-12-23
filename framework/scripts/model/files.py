@@ -128,6 +128,12 @@ def _group_keys(values, resources, matches, scope, *, validate_only=False):
 
 def _read_number(resources, selector):
     """Resolve a CloudFormation key only for read projections, never for edits."""
+    if selector.startswith("type:"):
+        kind = selector[5:]
+        ids = [n for n, item in resources.items() if item.get(RESOURCE_TYPE_KEY) == kind]
+        if len(ids) != 1:
+            raise ValueError(f"expected one resource of type {kind!r}, found {len(ids)}")
+        return ids[0]
     if not selector.startswith("cfn:"):
         return _resource_number(resources, selector)
     key = selector[4:]
@@ -190,6 +196,8 @@ def _property_records(loaded, numbers, fields):
     for number in numbers:
         prefixes.append(f"desired.resource.{number}.")
         for field in fields:
+            if field.startswith("."):
+                field = values[f"desired.resource.{number}.resourceType"] + field
             names = {
                 row["property"] for _, row in rows[number]
                 if "property" in row and field in (row["property"], row["property"].rsplit(".", 1)[-1])

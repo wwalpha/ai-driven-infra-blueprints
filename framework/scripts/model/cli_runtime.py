@@ -21,6 +21,7 @@ from model.importing.scope import offline_query
 from model.pull_review import build
 from model.references import incoming as reference_incoming
 from model.references import incoming_many
+from model.scoped_query import compare, reference_targets
 from model.sources import (
     candidate_source_sets,
     candidate_sources,
@@ -216,6 +217,8 @@ def execute(args):
                 result = {"status": "saved", "paths": [str(path) for path in paths]}
             elif args.command == "trace":
                 result = trace_model(args.model, args.key)
+            elif args.command == "resource" and args.compare is not None:
+                result = compare(args.model, args.selector, args.fields, args.compare)
             elif args.command in {"resource", "find"}:
                 if args.command == "resource":
                     selected = read_resources(
@@ -230,6 +233,10 @@ def execute(args):
                     key: [str(origin[0]), *origin[1:]]
                     for key, origin in selected.items()
                 }
+                if args.command == "resource" and args.resolve_references:
+                    if not args.fields:
+                        raise ValueError("--resolve-references requires --property")
+                    result = {"records": result, "targets": reference_targets(args.model, selected)}
                 if args.command == "find" and (args.limit is not None or args.property_search):
                     result = {"total": total, "offset": args.offset, "matches": result}
             elif args.command == "render":
