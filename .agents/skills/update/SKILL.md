@@ -6,9 +6,10 @@ description: Use for explicit Model changes, Model-only operations, or reflectin
 Select the workflow using [Workflow selection](../../../framework/rules/task-contract.md#workflow-selection).
 
 [Service Model source authority](../../../framework/rules/model-templates.md) applies.
-Use [targeted reads](../../../framework/rules/model-properties.md) for single properties and
-`template-users` for shared CloudFormation template and parameter paths. Search within
-the repository and selected Model directories only.
+Without AWS, Model and IaC changes are separate Tasks (Model-only first).
+For discovery follow Common update authority below. Start with a bounded query on
+one service entry. No full rule file or repository listing is needed for discovery.
+Keep all required section reads for the selected phase.
 Inspect environment-specific properties; use `model.sources.edit_base` for an invalid repair baseline and validate the corrected candidate through `model.sources.load_model`. Use
 `python3 -B framework/scripts/model/cli.py trace <service.properties> <key>`. Edit desired/display/reference keys
 only within the selected Task; authorized observations change only the selected

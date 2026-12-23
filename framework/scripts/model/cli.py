@@ -114,6 +114,9 @@ def main(argv=None):
                 "--property", action="append", dest="fields", metavar="NAME",
                 help="exact formal property on each selected resource, repeatable",
             )
+        else:
+            command.add_argument("--limit", type=int, help="return a page of locations with total count")
+            command.add_argument("--offset", type=int, default=0, help="skip matches with --limit")
     consumers = commands.add_parser(
         "template-users", help="list declared stack consumers of a repository-relative template"
     )

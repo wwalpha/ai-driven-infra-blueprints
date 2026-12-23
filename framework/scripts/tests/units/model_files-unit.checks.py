@@ -327,6 +327,18 @@ def check_resource_reading_inputs(tmp_path):
                 '"$modelRef"'
                 in json.loads(result.stdout)["desired.row.001-003.document"][2]
             )
+        # Pages preserve full search order across parts and always disclose the total.
+        all_hits = json.loads(cli("find", "Description").stdout)
+        assert len(all_hits) > 2
+        for offset in (0, 2, len(all_hits)):
+            page = cli("find", "Description", "--limit", "2", "--offset", str(offset))
+            assert json.loads(page.stdout) == {
+                "total": len(all_hits), "offset": offset,
+                "matches": dict(list(all_hits.items())[offset:offset + 2]),
+            }
+        for option in (("--limit", "0"), ("--offset", "1"), ("--limit", "2", "--offset", "-1")):
+            invalid = cli("find", "Description", *option)
+            assert invalid.returncode == 1 and not invalid.stdout
         # A projection retains source evidence and observations, excluding sibling aliases.
         compact = cli("resource", "KMS_Key_001", "--property", "KMS.Key.KeyId",
                       "--property", "KMS.Key.Description")

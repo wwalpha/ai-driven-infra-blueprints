@@ -13,7 +13,7 @@ from utils.source_reads import FileReads
 
 import model.dependency_index as dependency_index
 from model import prepare_edit, publish_candidates, publish_edit, render_model
-from model.files import find_model, read_resources, template_users, trace_model
+from model.files import find_page, read_resources, template_users, trace_model
 from model.format import owner, patch, validate_blocks
 from model.identity import COUNTERS, allocate, preserve_allocation
 from model.pull_review import build
@@ -221,15 +221,18 @@ def execute(args):
             elif args.command == "trace":
                 result = trace_model(args.model, args.key)
             elif args.command in {"resource", "find"}:
-                selected = (
-                    read_resources(args.model, args.selector, fields=args.fields)
-                    if args.command == "resource"
-                    else find_model(args.model, args.selector)
-                )
+                if args.command == "resource":
+                    selected = read_resources(args.model, args.selector, fields=args.fields)
+                else:
+                    selected, total = find_page(
+                        args.model, args.selector, limit=args.limit, offset=args.offset
+                    )
                 result = {
                     key: [str(origin[0]), *origin[1:]]
                     for key, origin in selected.items()
                 }
+                if args.command == "find" and args.limit is not None:
+                    result = {"total": total, "offset": args.offset, "matches": result}
             elif args.command == "render":
                 snapshot = load_model(args.model)
                 result = {

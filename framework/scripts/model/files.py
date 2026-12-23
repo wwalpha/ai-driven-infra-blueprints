@@ -219,13 +219,25 @@ def template_users(root: Path, template: Path):
 
 @input_scope
 def find_model(model_path: Path, query: str) -> dict[str, tuple[Path, int]]:
-    """Return matching key locations using existing expanded values; no writes."""
+    """Return all matching locations in authoritative source order."""
+    return find_page(model_path, query)[0]
+
+
+@input_scope
+def find_page(model_path: Path, query: str, *, limit=None, offset=0):
+    """Count every match but retain only the requested page of source locations."""
+    if offset < 0 or (offset and limit is None) or (limit is not None and limit < 1):
+        raise ValueError("use a positive --limit and a nonnegative --offset with --limit")
     loaded = load_model(model_path.absolute())
-    return {
-        key: loaded.locations[key]
-        for key, value in loaded.authoritative.items()
-        if query in key + "=" + value
-    }
+    locations = {}
+    total = 0
+    for key, value in loaded.authoritative.items():
+        if query not in key + "=" + value:
+            continue
+        if total >= offset and (limit is None or len(locations) < limit):
+            locations[key] = loaded.locations[key]
+        total += 1
+    return locations, total
 
 
 def load_model(scope, read_context=None):
